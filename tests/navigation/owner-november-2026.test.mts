@@ -169,6 +169,36 @@ test('recovered reversed price and enrollment retain the selected play course', 
   assert.doesNotMatch(result.message, /07\.02\.2027|structural_typology/u);
 });
 
+test('selected play course answers price and enrollment in both orders even if the model proposes navigation', async () => {
+  const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
+  const { createInitialConversationState, withCourseBinding } = await import('../../src/lib/navigation/conversation-state.ts');
+  for (const content of ['Сколько стоит этот курс? Когда будет набор?', 'Когда будет набор на этот курс? Сколько он стоит?', 'Сколько стоит этот курс и когда будет набор?', 'Когда будет набор на этот курс и сколько он стоит?']) {
+    for (const classifyAct of [async () => ({ state: 'NAVIGATE' as const }), async () => { throw new Error('model unavailable'); }]) {
+      let reads = 0;
+      const result = await orchestrateNavigatorResponse([{ role: 'user', content }], {
+        conversationState: withCourseBinding(createInitialConversationState(Date.now()), 'MATCHED', 'play-and-creativity'),
+        dependencies: { classifyAct, readCalendar: async () => { reads++; return empty; } },
+      });
+      assert.equal(reads, 1, content);
+      assert.match(result.message, /Игра и творчество/u);
+      assert.match(result.message, /60[\s\u00a0]000\s?₽/u);
+      assert.match(result.message, /\?start=play_and_creativity/u);
+      assert.doesNotMatch(result.message, /07\.02\.2027|\?start=structural_typology|45[\s\u00a0]000/u);
+    }
+  }
+  let classified = 0;
+  let calendarReads = 0;
+  await orchestrateNavigatorResponse([{ role: 'user', content: 'Сколько стоит этот курс? Когда будет набор? Какие темы входят в программу?' }], {
+    conversationState: withCourseBinding(createInitialConversationState(Date.now()), 'MATCHED', 'play-and-creativity'),
+    dependencies: {
+      classifyAct: async () => { classified++; return { state: 'OUT_OF_SCOPE' }; },
+      readCalendar: async () => { calendarReads++; return empty; },
+    },
+  });
+  assert.equal(classified, 1, 'an extra question must not be swallowed by the two-question shortcut');
+  assert.equal(calendarReads, 0);
+});
+
 test('flagship checks the live sixth stream and falls back on conflicting dates', async () => {
   const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
   const dates = ['2027-02-07','2027-02-14','2027-02-21','2027-02-28','2027-03-07','2027-03-14','2027-03-21','2027-03-28','2027-04-04','2027-04-11','2027-04-18','2027-04-25','2027-05-02','2027-05-08','2027-05-16','2027-05-23','2027-05-30','2027-06-06','2027-06-13','2027-06-20','2027-06-27','2027-07-04','2027-07-11','2027-07-18','2027-07-25'];

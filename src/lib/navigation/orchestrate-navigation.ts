@@ -1667,6 +1667,34 @@ async function orchestrateNavigatorTurn(
     : dateReferences.kind === "ZERO" && !mentionsUnknownNamedCourse(query) && options.conversationState?.courseMatch === "MATCHED" && options.conversationState.staleReference == null
       ? options.conversationState.selectedCourseId
       : null;
+  // A selected course and two complete, anaphoric price/date questions have a
+  // single unambiguous referent. Handle both fields even if the model proposes
+  // NAVIGATE; the narrower patterns deliberately exclude extra requests.
+  const selectedPriceDateParts = query.split(/[?!.;]+|\s+и\s+(?=(?:когда|сколько|какова)(?:\s|$))/iu).map((part) => part.trim()).filter(Boolean);
+  const selectedPriceQuestion = /^(?:сколько\s+(?:стоит\s+(?:этот\s+курс|он)|(?:он|этот\s+курс)\s+стоит)|какова\s+цена\s+этого\s+курса)$/iu;
+  const selectedEnrollmentQuestion = /^когда\s+(?:будет|начн[её]тся|откроется)\s+(?:набор|запись)(?:\s+на\s+(?:этот\s+курс|него))?$/iu;
+  if (selectedPriceDateParts.length === 2 &&
+      selectedPriceDateParts.filter((part) => selectedPriceQuestion.test(part)).length === 1 &&
+      selectedPriceDateParts.filter((part) => selectedEnrollmentQuestion.test(part)).length === 1 &&
+      dateCourseId !== null && dateReferences.kind === "ZERO" &&
+      options.conversationState?.courseMatch === "MATCHED" &&
+      options.conversationState.staleReference == null &&
+      options.conversationState.pendingConfirmation == null &&
+      options.conversationState.deferredRequest == null) {
+    const course = getAcademyCourse(dateCourseId);
+    const price = course?.status === "ROUTABLE" ? formatAuthoritativeCoursePrice(dateCourseId as AcademyCourseId) : null;
+    if (course !== null && price !== null) {
+      const calendar = await (options.dependencies?.readCalendar ?? readAcademyCalendar)({
+        fetch: options.fetch, signal: options.signal, now: options.dependencies?.now,
+      });
+      const answer = composeScheduleEnrollmentAnswer(calendar, dateCourseId as AcademyCourseId);
+      return { ...withOwnerServiceLog(emptyResult(
+        `Стоимость курса «${course.title}»: ${price}.\n\n${answer.message}`,
+        { state: "NAVIGATE" }, "CALENDAR_AUTHORITY", answer.contactCard,
+        { transactionalAuthorityVersion: ACADEMY_COMMERCIAL_AUTHORITY_VERSION },
+      ), "SCHEDULE_ENROLLMENT", calendar.status), scheduleHasDates: answer.scheduleHasDates };
+    }
+  }
   if (
     detectServiceRequest(query) === "SCHEDULE_ENROLLMENT" &&
     dateCourseId !== null &&
@@ -2142,7 +2170,9 @@ async function orchestrateNavigatorTurn(
   const rejectedCourseDate = detectedService === "SCHEDULE_ENROLLMENT" &&
     /(?:не\s+(?:нужен|нужна|интересует|выбрал)|исключа[юем]|передумал|вместо|коллега|спросил)/iu.test(query) &&
     correctedScheduleCourseId === null;
-  const serviceRequest: ServiceRequestKind | null = !rejectedCourseDate && (
+  const additionalContentQuestion = detectedService === "SCHEDULE_ENROLLMENT" &&
+    /(?:какие\s+(?:темы|модули)|что\s+(?:именно\s+)?входит|чему\s+учат)/iu.test(query);
+  const serviceRequest: ServiceRequestKind | null = !rejectedCourseDate && !additionalContentQuestion && (
     conversationAct.state === "NAVIGATE" ||
     conversationAct.state === "OUT_OF_SCOPE" ||
     conversationAct.state === "META" ||
