@@ -2,7 +2,6 @@ import type {
   ConversationMessage,
   ConversationProfile,
 } from "../chat-contract.ts";
-import { ACADEMY_CONTACT_POLICY } from "../academy/contact-policy.ts";
 import { ACADEMY_COURSES, getAcademyCourse } from "../academy/course-catalog.ts";
 import { resolveCourseReferences } from "../academy/course-reference.ts";
 import type {
@@ -150,7 +149,7 @@ function limitationText(
 ): string {
   const ty = profile?.addressMode === "TY";
   if (family === "DURATION") {
-    return `О продолжительности: в подтверждённых данных Академии продолжительность курсов указана только количеством встреч, а длительность одной встречи, общее количество часов и календарные сроки не указаны. ${ty ? "Спроси" : "Спросите"}, пожалуйста, отдельным сообщением, сколько длится нужный курс, назвав его, — я приведу количество встреч по каталогу. Быстро уточнить это можно в Telegram Академии: ${ACADEMY_CONTACT_POLICY.fastTelegramUrl}.`;
+    return `О продолжительности: ${ty ? "напиши, какой курс имеешь в виду" : "напишите, какой курс имеете в виду"}, — я расскажу о его формате и продолжительности.`;
   }
   if (family === "PRICE") {
     return `О стоимости: в этом ответе я её не называю, чтобы не ответить сведениями о другом поле. ${ty ? "Спроси" : "Спросите"}, пожалуйста, о цене отдельным сообщением, назвав курс.`;
@@ -163,7 +162,7 @@ function limitationText(
 type CurrentMetadataIntent = Extract<FactualIntent, { kind: "CURRENT_METADATA" }>;
 
 /** The FIX-1 catalogue composer's duration and meeting-count lead. */
-const CATALOG_DURATION_LEAD = "В текущем каталоге";
+const CATALOG_DURATION_LEAD = "Курс «";
 
 /**
  * DESIGN-1 §7.3 — the one course the price composer would have rendered, and

@@ -2,9 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { composeScheduleEnrollmentAnswer, detectServiceRequest, composeCommercialConditionsAnswer } from '../../src/lib/navigation/owner-service-lanes.ts';
 import { formatAuthoritativeCoursePrice } from '../../src/lib/navigation/commercial-price-response.ts';
+import { getAcademyCourse } from '../../src/lib/academy/course-catalog.ts';
+import { proveCourseOperandIdentity } from '../../src/lib/navigation/conversation-response.ts';
+import { composePaymentCourseChangeDeclinedAnswer } from '../../src/lib/navigation/conversation-response.ts';
 
 const unavailable = { status: 'UNAVAILABLE', reason: 'NETWORK' } as const;
 const empty = { status: 'AVAILABLE', sourceUrl: 'https://structural-typology.academy/calendar', readDate: '2026-11-30', pageLastModified: null, sessions: [], ignoredItemCount: 0 } as const;
+
+test('historical exact course names remain valid identity operands', () => {
+  const course = getAcademyCourse('levels-of-consciousness');
+  assert.ok(course);
+  assert.equal(proveCourseOperandIdentity('Иерархия уровней сознания', course), 'CATALOG_TITLE');
+  assert.equal(proveCourseOperandIdentity('Неизвестный курс Иерархия уровней сознания', course), null);
+});
+
+test('payment change refusal follows the selected form of address', () => {
+  const answer = composePaymentCourseChangeDeclinedAnswer('Курс', { displayName: null, addressMode: 'TY', nameDeclined: true, pendingUserRequest: null });
+  assert.match(answer, /напиши\./u);
+  assert.doesNotMatch(answer, /напишите/u);
+});
+
+test('AT-09 levels price remains available when the language model fails', async () => {
+  const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
+  for (const content of ['Сколько стоит курс про уровни сознания?', 'Сколько стоит курс по уровням сознания?', 'Какова цена уровней сознания?']) {
+    const result = await orchestrateNavigatorResponse([{ role: 'user', content }], {
+      dependencies: { classifyAct: async () => { throw new Error('model unavailable'); } },
+    });
+    assert.match(result.message, /45[\s\u00a0]000\s?₽/u);
+    assert.match(result.message, /4 онлайн-встречи по 2 часа в Zoom/u);
+    assert.match(result.message, /оплата целиком/u);
+    assert.match(result.message, /записи остаются/u);
+    assert.doesNotMatch(result.message, /60[\s\u00a0]000|200[\s\u00a0]000|AST_payment_course_bot/u);
+  }
+});
+
+test('AT-10 gives a short out-of-scope answer when the language model fails', async () => {
+  const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
+  const result = await orchestrateNavigatorResponse([{ role: 'user', content: 'Какой сегодня курс доллара?' }], {
+    dependencies: { classifyAct: async () => { throw new Error('model unavailable'); } },
+  });
+  assert.match(result.message, /вне моей темы/u);
+  assert.match(result.message, /курс/u);
+  assert.doesNotMatch(result.message, /технический сбой/u);
+});
 
 test('flagship schedule survives an unavailable calendar and lists every session', () => {
   assert.equal(detectServiceRequest('Какие даты занятий шестого потока курса «Структурная типология личности»?'), 'SCHEDULE_ENROLLMENT');
@@ -80,6 +120,21 @@ test('a rejected course mention does not trigger the calendar shortcut', async (
     dependencies: { classifyAct: async () => ({ state: 'OUT_OF_SCOPE' }), readCalendar: async () => { reads++; return empty; } },
   });
   assert.equal(reads, 0);
+});
+
+test('an unknown named course never inherits a selected course for dates or payment', async () => {
+  const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
+  const { createInitialConversationState } = await import('../../src/lib/navigation/conversation-state.ts');
+  const state = { ...createInitialConversationState(Date.now()), courseMatch: 'MATCHED' as const, selectedCourseId: 'maslow' };
+  for (const content of ['Когда начинается курс квантовой физики?', 'Хочу оплатить курс квантовой физики.']) {
+    let calendarReads = 0;
+    const result = await orchestrateNavigatorResponse([{ role: 'user', content }], {
+      conversationState: state,
+      dependencies: { classifyAct: async () => ({ state: 'NAVIGATE' }), readCalendar: async () => { calendarReads++; return empty; } },
+    });
+    assert.equal(calendarReads, 0, content);
+    assert.doesNotMatch(result.message, /\?start=maslow|Пирамида потребностей Маслоу|07\.02\.2027/u, content);
+  }
 });
 
 test('recovered reversed price and enrollment retain the selected play course', async () => {

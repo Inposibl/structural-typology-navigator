@@ -254,7 +254,7 @@ test("negative matrix: external courses and unrelated requests stay outside Acad
       );
       assert.match(
         result.message,
-        /вне функции Навигатора/u,
+        /вне моей темы/u,
         `OOS decline: ${query}`,
       );
     }
@@ -276,7 +276,7 @@ test("historical unqualified structural-typology request stays rejected without 
   );
   assert.equal(result.observability?.answerOrigin, "OUT_OF_SCOPE");
   assert.doesNotMatch(result.message, /t\.me\//u);
-  assert.match(result.message, /вне функции Навигатора/u);
+  assert.match(result.message, /вне моей темы/u);
 });
 
 test("router prompt capture retains Academy payment guidance and latest-user external-topic priority", async () => {

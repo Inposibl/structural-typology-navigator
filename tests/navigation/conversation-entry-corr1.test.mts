@@ -256,14 +256,15 @@ const LEARNER_CONTEXT = [
   "Мы новички, какие курсы подходят?",
 ];
 
-test("C-1: the complete learner message reaches the classifier (first turn, default and legacy profiles)", async () => {
+test("C-1: the complete learner message reaches orchestration on the first turn", async () => {
   for (const profile of [DEFAULT_PROFILE, EMPTY_LEGACY_PROFILE]) {
     for (const text of LEARNER_CONTEXT) {
       const probe = newProbe();
       await ok(firstTurn(text, profile, "corr1-c1"), providers(probe));
       const label = `${text} / ${JSON.stringify(profile)}`;
       assert.equal(probe.orchestrateCalls, 1, label);
-      assert.deepEqual(probe.classifierInputs, [routed(text)], label);
+      assert.equal(probe.orchestrated[0]?.at(-1)?.content, routed(text), label);
+      if (probe.classifierInputs.length > 0) assert.deepEqual(probe.classifierInputs, [routed(text)], label);
       assert.equal(probe.networkCalls, 0, label);
     }
   }

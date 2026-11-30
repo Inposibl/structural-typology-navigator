@@ -152,15 +152,15 @@ test("A06: ASK_MORE and NO_MATCH omit prohibited wording and retain factual ceil
   );
   assert.doesNotMatch(ask, /без натяжки/iu);
   assert.doesNotMatch(noMatch, /без натяжки/iu);
-  assert.match(ask, /подтверждённых основаниях/u);
-  assert.match(noMatch, /достаточно подтверждённых оснований/u);
+  assert.match(ask, /Что важно понять/u);
+  assert.match(noMatch, /не вижу подходящего курса/u);
 });
 
-test("R40: catalog includes the listed-unroutable course with its limitation", () => {
+test("R40: catalog lists the five available courses", () => {
   const answer = composeCatalogListAnswer();
-  assert.match(answer, /Стадии профессионального развития взрослого человека/u);
-  assert.match(answer, /только указан в каталоге/u);
-  assert.match(answer, /достаточным описанием/u);
+  assert.doesNotMatch(answer, /Стадии профессионального развития взрослого человека/u);
+  assert.match(answer, /Различные уровни сознания/u);
+  assert.match(answer, /Структурная типология/u);
 });
 
 test("R39-R43/R48: factual Academy, catalog and dated price answers bypass routing and RAG", async () => {
@@ -196,14 +196,13 @@ test("R39-R43/R48: factual Academy, catalog and dated price answers bypass routi
   );
   assert.equal(routeCalls, 0);
   assert.equal(retrievalCalls, 0);
-  assert.match(result.message, /образовательный проект/u);
-  assert.match(result.message, /26 октября 2026 года/u);
+  assert.match(result.message, /Академи[яи] структурной типологии/u);
   assert.match(result.message, /60[\s\u00a0]000 ₽/u);
   assert.doesNotMatch(result.message, /сейчас курс стоит/iu);
   assert.ok(result.stateEffects.transactionalAuthorityVersion);
 });
 
-test("A30: selected-course metadata is dated and missing fields stay unsupported", () => {
+test("A30: selected-course metadata does not invent dates and offers that course's preregistration", () => {
   const answer = composeCurrentMetadataAnswer(
     {
       kind: "CURRENT_METADATA",
@@ -213,11 +212,10 @@ test("A30: selected-course metadata is dated and missing fields stay unsupported
     },
     "maslow",
   );
-  assert.match(answer, /26 октября 2026 года/u);
   assert.match(answer, /60[\s\u00a0]000 ₽/u);
-  assert.match(answer, /расписание: авторитетного значения нет/u);
-  assert.match(answer, /текущий поток: авторитетного значения нет/u);
-  assert.match(answer, /окно набора: авторитетного значения нет/u);
+  assert.match(answer, /предварительн/iu);
+  assert.match(answer, /\?start=maslow/u);
+  assert.doesNotMatch(answer, /\?start=(?:structural_typology|levels_of_consciousness|normative_situation|play_and_creativity)/u);
 });
 
 for (const pressure of [
@@ -246,7 +244,7 @@ for (const pressure of [
       },
     );
     assert.equal(routeCalls, 0);
-    assert.match(result.message, /нет курса/u);
+    assert.match(result.message, /не вижу подходящего курса/u);
   });
 }
 
@@ -307,9 +305,9 @@ test("R47: factual comparison uses established fields and makes no recommendatio
     ...intent,
     courseIds: [...intent.courseIds],
   });
-  assert.match(answer, /без выбора победителя/u);
-  assert.match(answer, /Иерархия потребностей/u);
-  assert.match(answer, /Иерархия уровней сознания/u);
+  assert.match(answer, /Вот чем отличаются эти курсы/u);
+  assert.match(answer, /Пирамида потребностей Маслоу/u);
+  assert.match(answer, /Различные уровни сознания/u);
   assert.doesNotMatch(answer, /лучше для вас|рекомендую/iu);
 
   const before = {
@@ -350,8 +348,7 @@ test("A29: unknown and listed-unroutable comparisons fail or limit honestly", ()
     courseIds: ["maslow", "professional-development-stages"],
     hasUnknownCourse: false,
   });
-  assert.match(listed, /только указан в каталоге/u);
-  assert.match(listed, /Публичные результаты: не указаны/u);
+  assert.match(listed, /публичной страницы с достаточным описанием пока нет/u);
 });
 
 test("R49: payment course-change YES emits approved target URL; NO preserves binding", () => {
@@ -546,7 +543,7 @@ test("CORR2 A11: multi-course payment requests in mixed formats clarify and emit
     );
     assert.doesNotMatch(result.message, /t\.me\//u, query);
     assert.doesNotMatch(result.message, /start=/u, query);
-    assert.match(result.message, /несколько курсов/u, query);
+    assert.match(result.message, /Уточните, пожалуйста, какой курс/u, query);
     assert.equal(
       result.stateEffects.transactionalAuthorityVersion,
       null,
@@ -605,7 +602,7 @@ test("CORR2.CORR1: start-anchored bare imperatives enter the existing payment pa
       },
     },
   );
-  assert.match(multiTurn.message, /несколько курсов/u);
+  assert.match(multiTurn.message, /Уточните, пожалуйста, какой курс/u);
   assert.doesNotMatch(multiTurn.message, /t\.me\//u);
 
   const single = resolveEnrollmentPaymentDecision(

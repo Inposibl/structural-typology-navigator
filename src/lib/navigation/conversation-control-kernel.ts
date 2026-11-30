@@ -885,7 +885,7 @@ function resolveConversationControl(
         withPendingConfirmation(state, null),
         currentTitle === null
           ? composeStaleReferenceDeclinedAnswer(profile)
-          : composePaymentCourseChangeDeclinedAnswer(currentTitle),
+          : composePaymentCourseChangeDeclinedAnswer(currentTitle, profile),
         remainder,
       );
     }

@@ -156,6 +156,6 @@ test("paragraph sharing preserves overlap and does not merge different course au
     { ...piece, courseIds: ["levels-of-consciousness"], taskIndices: [1], text: "Одинаковая фраза." },
   ]);
   assert.equal(different.blocks.length, 2);
-  assert.match(different.message, /Иерархия уровней сознания/);
-  assert.match(different.message, /Иерархия потребностей/);
+  assert.match(different.message, /Различные уровни сознания/);
+  assert.match(different.message, /Пирамида потребностей Маслоу/);
 });

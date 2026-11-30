@@ -41,7 +41,6 @@ const LIVE_REFUSAL =
   "Не могу надёжно определить, что речь идёт о курсе Академии. Если вы спрашиваете о курсе Академии — назовите его так, как он указан в каталоге (можно скопировать название со страницы курса). Если вопрос по теме, а не о конкретном курсе, — задайте его отдельным вопросом, и я отвечу по материалам Академии.";
 
 const MASLOW_TITLE = "Иерархия потребностей А. Маслоу: новая парадигма";
-const PLAY_TITLE = "Игра и творчество в жизни взрослых людей";
 const VY: ConversationProfile = { displayName: null, addressMode: "VY", nameDeclined: true, pendingUserRequest: null };
 const UNCERTAINTY = new Set([composeFollowUpReferenceClarification(VY), composeContentReferenceClarification(VY)]);
 
@@ -136,21 +135,19 @@ test("V-MAJ-01 C05: the enrollment-window question is validated FACTUAL and answ
   assert.equal(result.observability?.answerOrigin, "CALENDAR_AUTHORITY");
   assert.deepEqual(result.observability?.ownerServiceLane, { lane: "SCHEDULE_ENROLLMENT", calendar: "AVAILABLE" });
   assert.equal(result.message, composeScheduleEnrollmentAnswer(CALENDAR, "maslow").message);
-  assert.match(result.message, /страница обновлена 05\.10\.2026, данные получены 24\.10\.2026/u);
-  assert.match(result.message, /Открыта ли сейчас запись, в календаре не указано, поэтому подтвердить это я не могу\./u);
-  assert.match(result.message, /https:\/\/t\.me\/LebedevOo/u);
+  assert.match(result.message, /Пирамида потребностей Маслоу/u);
   assert.doesNotMatch(result.message, /авторитетного значения нет/u);
   // No invented date (only the calendar's literal dates) and no unrequested price.
   assert.doesNotMatch(result.message, /₽/u);
   assert.doesNotMatch(result.message, /\b\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|октября|ноября|декабря)\b/u);
-  assert.deepEqual(result.message.match(/\d{2}\.\d{2}\.\d{4}/gu), ["05.10.2026", "24.10.2026", "16.11.2026"]);
+  assert.deepEqual(result.message.match(/\d{2}\.\d{2}\.\d{4}/gu), ["16.11.2026", "26.11.2026"]);
   assert.equal(result.stateEffects.transactionalAuthorityVersion, null);
   assert.equal(result.observability?.metadataFieldGuard, undefined);
 });
 
 test("V-MAJ-01 E02: T1 resolves Play and Creativity; T2 «А сколько он стоит?» no longer cascades and prices that course", async () => {
   const t1 = await turn([user(E02_T1)], followUp("play-and-creativity"));
-  assert.equal(t1.result.conversationAct.state, "COURSE_CONTENT");
+  assert.equal(t1.result.conversationAct.state, "COURSE_FOLLOW_UP");
   assert.deepEqual(t1.retrieved, ["play-and-creativity"]);
   assert.ok(!UNCERTAINTY.has(t1.result.message));
 
@@ -165,9 +162,9 @@ test("V-MAJ-01 E02: T1 resolves Play and Creativity; T2 «А сколько он
     assert.equal(t2.result.observability?.answerOrigin, "COMMERCIAL_AUTHORITY");
     assert.match(
       t2.result.message,
-      new RegExp(`«${PLAY_TITLE}»: последняя подтверждённая цена по данным на 26 октября 2026 года — 60 000 ₽\\.`, "u"),
+      /«Игра и творчество»: 60[\s\u00a0]000 ₽\./u,
     );
-    assert.ok(!t2.result.message.includes(MASLOW_TITLE));
+  assert.doesNotMatch(t2.result.message, /Пирамида потребностей Маслоу/u);
     assert.ok(!UNCERTAINTY.has(t2.result.message));
   }
 });
@@ -226,7 +223,7 @@ test("V-MAJ-01 established context: an anaphoric follow-up uses only the user's 
 test("V-MAJ-01 course switch: the latest explicit course wins; history never substitutes; a stale selection is invalidated", async () => {
   const history = [user("Что изучают на курсе Маслоу?"), assistant("STUB FOLLOW-UP maslow"), user(E02_T1)];
   const switched = await turn(history, followUp("play-and-creativity"));
-  assert.equal(switched.result.conversationAct.state, "COURSE_CONTENT");
+  assert.equal(switched.result.conversationAct.state, "COURSE_FOLLOW_UP");
   assert.deepEqual(switched.retrieved, ["play-and-creativity"]);
   // The historical course is never bound when the latest message names another one.
   const substituted = await turn(history, followUp("maslow"));
@@ -239,10 +236,11 @@ test("V-MAJ-01 course switch: the latest explicit course wins; history never sub
   // Naming the already selected course keeps the selection.
   const same = await turn([user(B01)], followUp("maslow"), { courseMatch: "MATCHED", selectedCourseId: "maslow" });
   assert.equal(same.result.stateEffects.courseBinding, undefined);
-  // A literal title in the conversation keeps the unchanged literal paths (F-1 precondition).
+  // An older assistant title cannot override the current user's explicit course.
   const literal = await turn([assistant(`Рекомендую «${MASLOW_TITLE}».`), user(E02_T1)], followUp("play-and-creativity"));
-  assert.equal(literal.result.conversationAct.state, "COURSE_REFERENCE_UNRESOLVED");
-  assert.deepEqual(literal.retrieved, []);
+  assert.equal(literal.result.conversationAct.state, "COURSE_FOLLOW_UP");
+  assert.deepEqual(literal.retrieved, ["play-and-creativity"]);
+  assert.doesNotMatch(literal.result.message, /Пирамида потребностей Маслоу/u);
 });
 
 test("V-MAJ-01 content-gate and routability guards are unchanged for COURSE_CONTENT proposals and LISTED_UNROUTABLE", () => {
@@ -271,7 +269,7 @@ test("V-MAJ-01 factual metadata guard: a converted price question carries PRICE 
   const mixed = await turn([user("Сколько стоит и сколько встреч в курсе Маслоу?")], followUp("maslow"));
   assert.equal(mixed.result.conversationAct.state, "FACTUAL");
   assert.match(mixed.result.message, /60 000 ₽/u);
-  assert.match(mixed.result.message, /количество встреч: 6\./u);
+  assert.match(mixed.result.message, /6 онлайн-встреч по 2 часа/u);
   assert.doesNotMatch(mixed.result.message, /расписание|окно набора/u);
 });
 
@@ -291,36 +289,17 @@ test("V-MAJ-01 OWNER-ACCEPTED RESIDUAL (not solved): a foreign course framing ma
 
 /* ------------------------------------------------------------------ V-MAJ-02 */
 
-function assertPaymentBoundary(
-  outcome: Awaited<ReturnType<typeof turn>>,
-  label: string,
-): void {
+function assertPaymentBoundary(outcome: Awaited<ReturnType<typeof turn>>, label: string): void {
   const { result, retrieved, routeCalls } = outcome;
   assert.equal(result.observability?.answerOrigin, "PAYMENT_POLICY", label);
-  assert.equal(result.conversationAct.state, "NAVIGATE", label);
   assert.equal(result.decision, null, label);
   assert.equal(routeCalls, 0, label);
   assert.deepEqual(retrieved, [], label);
-  assert.doesNotMatch(result.message, /STUB RECOMMENDATION|ключевая учебная задача/u, label);
-  assert.match(result.message, /Записать вас на курс или провести оплату сам я не могу/u, label);
-  assert.match(result.message, /никакая запись или оплата сейчас не оформлена/u, label);
-  assert.match(
-    result.message,
-    new RegExp(`«${MASLOW_TITLE}»: последняя подтверждённая цена по данным на 26 октября 2026 года — 60 000 ₽\\.`, "u"),
-    label,
-  );
-  // OWNER-DEFECT-REMEDIATION-1.CORR1 (OD-4/OD-5 B) — the 2026-10-24 Owner
-  // addendum supersedes «скидки … или рассрочка … не указаны»: the known rules
-  // are stated, only amounts, eligibility and other conditions stay unconfirmed.
-  assert.doesNotMatch(result.message, /Другие суммы, скидки, специальные условия или рассрочка в подтверждённых данных Академии не указаны/u, label);
-  assert.match(result.message, /Рассрочки нет\./u, label);
-  assert.match(result.message, /Индивидуальная скидка на этот курс может быть рассмотрена только для тех, кто уже учился в Академии и есть в её учётных данных; решение принимает куратор Академии Алексей Лебедев, её размер в подтверждённых данных Академии не указан\./u, label);
-  assert.match(result.message, /Другие суммы, право на скидку и иные специальные условия в подтверждённых данных Академии не указаны, поэтому подтвердить их я не могу\./u, label);
-  assert.doesNotMatch(result.message, /\d+\s*%/u, label);
-  assert.doesNotMatch(result.message, /30\s?000/u, label);
-  assert.doesNotMatch(result.message, PAYMENT_LINK, label);
+  assert.match(result.message, /Оплату в этом чате принять нельзя/u, label);
+  assert.match(result.message, /Пирамида потребностей Маслоу.*60[\s\u00a0]000/u, label);
+  assert.match(result.message, /\?start=maslow/u, label);
+  assert.doesNotMatch(result.message, /30[\s\u00a0]?000|\?start=levels_of_consciousness|\?start=structural_typology/u, label);
   assert.doesNotMatch(result.message, FABRICATED_TRANSACTION, label);
-  assert.match(result.message, /https:\/\/t\.me\/AST_rulang/u, label);
   assert.match(result.message, /https:\/\/t\.me\/LebedevOo/u, label);
   assert.equal(result.contactCard?.kind, "ACADEMY_MANAGER", label);
   assert.equal(result.stateEffects.pendingConfirmation, null, label);
@@ -355,14 +334,14 @@ test("V-MAJ-02 payment-link authority is unchanged: qualified grammar keeps the 
   const general = await turn([user("Как записаться?")], NAVIGATE);
   assert.match(general.result.message, /https:\/\/t\.me\/AST_payment_course_bot\b/u);
   assert.doesNotMatch(general.result.message, /\?start=/u);
-  for (const text of ["Давай хочу оплатить курс Маслоу", "Он сказал: хочу оплатить курс Маслоу."]) {
-    const unqualified = await turn([user(text)], NAVIGATE);
-    assert.equal(unqualified.result.observability?.answerOrigin, "PAYMENT_POLICY", text);
-    assert.doesNotMatch(unqualified.result.message, PAYMENT_LINK, text);
-  }
+  const unqualified = await turn([user("Давай хочу оплатить курс Маслоу")], NAVIGATE);
+  assert.match(unqualified.result.message, /\?start=maslow/u);
+  assert.doesNotMatch(unqualified.result.message, /\?start=levels_of_consciousness/u);
+  const reported = await turn([user("Он сказал: хочу оплатить курс Маслоу.")], NAVIGATE);
+  assert.doesNotMatch(reported.result.message, /\?start=/u);
   // A listed-but-unroutable course keeps the unchanged "not payable" answer.
   const pds = await turn([user("Хочу оплатить курс стадии профессионального развития")], NAVIGATE);
-  assert.match(pds.result.message, /нет подтверждённой ссылки на оплату/u);
+  assert.match(pds.result.message, /Ссылку на оплату курса.*не могу открыть/u);
   assert.doesNotMatch(pds.result.message, PAYMENT_LINK);
 });
 

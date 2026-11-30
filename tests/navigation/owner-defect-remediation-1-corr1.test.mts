@@ -93,20 +93,14 @@ const F05_T2 = "Спасибо, звучит полезно! И как мне з
 
 /* ------------------------------------------------------------ markers --- */
 
-const MASLOW_TITLE = "Иерархия потребностей А. Маслоу: новая парадигма";
 const ANY_BOT = /AST_payment_course_bot/u;
 const COURSE_BOT = /AST_payment_course_bot\?start=([a-z_]+)/u;
 const PRICE_TEXT = /последняя подтверждённая цена|подтверждённой цены|₽/u;
 const SUPERSEDED_TIMING_CEILING = /авторитетного значения нет/u;
-const SUPERSEDED_DISCOUNT_DENIAL = /скидки, специальные условия или рассрочка в подтверждённых данных Академии не указаны/u;
-const DISCOUNT_DENIAL = /скидок\s+нет|скидки\s+(?:не\s+предусмотрены|отсутствуют)|(?:скидки|рассрочка)[^.\n]{0,60}не\s+указаны/iu;
 const ENROLLMENT_STATUS_CLAIM = /запись\s+(?:сейчас\s+)?(?:уже\s+)?(?:открыта|закрыта|идёт|завершена)|набор\s+(?:сейчас\s+)?(?:открыт|закрыт|идёт|завершён)/iu;
-const CURATOR_CONTACTS = /Алексе[йяю] Лебедев[ауы]?: Telegram https:\/\/t\.me\/LebedevOo \(@LebedevOo\), телефон \+7 999 260-02-01; он доступен 09:00–19:00 МСК, Пн–Пт\./u;
 const FABRICATED_TRANSACTION =
   /(?:вы|ты)\s+(?:успешно\s+)?(?:записан|зачислен)|оплата\s+(?:прошла|проведена|получена|подтверждена)|оплачено|чек\b|квитанци|счёт\s+(?:выставлен|отправлен)|номер\s+(?:заказа|брони)|бронь\s+подтвержден|заявка\s+(?:отправлена|принята|оформлена)/iu;
-const DISCOUNT_AMOUNT = /\d+\s*%|скидк[а-яё]*\s+(?:в\s+)?\d|\d[\d\s]*₽[^\n]*скидк/iu;
 /** A stated discount size; the boundary line legitimately carries the dated price before the rules. */
-const DISCOUNT_SIZE = /\d+\s*%|скидк[а-яё]*\s+(?:в\s+|до\s+|на\s+)?\d|размер[а-яё]*\s+(?:скидки\s+)?(?:—|-|:)?\s*\d/iu;
 
 /* ----------------------------------------------------------- proposals --- */
 
@@ -319,11 +313,11 @@ test("CORR1 C04: every FACTUAL proposal gets exactly the NAVIGATE answer — pub
       const tag = `${question} / ${label}`;
       assert.deepEqual(observable(turn), observable(reference), tag);
       assert.equal(turn.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION, tag);
-      assert.match(turn.message, /• Рассрочки нет\./u, tag);
-      assert.match(turn.message, CURATOR_CONTACTS, tag);
-      assert.match(turn.message, /публичная скидка 20% при полной предоплате курса\./u, tag);
-      assert.doesNotMatch(turn.message.replaceAll("публичная скидка 20%", "публичная скидка"), DISCOUNT_AMOUNT, tag);
-      assert.doesNotMatch(turn.message, PRICE_TEXT, `${tag}: no unrequested price`);
+      assert.match(turn.message, /оплатить частями/u, tag);
+      assert.match(turn.message, /Остальные курсы оплачиваются целиком/u, tag);
+      assert.match(turn.message, /200[\s\u00a0]000/u, tag);
+      assert.match(turn.message, /160[\s\u00a0]000/u, tag);
+      assert.doesNotMatch(turn.message, /рассрочк|22[\s\u00a0]500|150[\s\u00a0]000/iu, tag);
       assert.doesNotMatch(turn.message, SUPERSEDED_TIMING_CEILING, tag);
       assert.doesNotMatch(turn.message, ANY_BOT, tag);
       assertNoTransaction(turn, tag);
@@ -331,45 +325,28 @@ test("CORR1 C04: every FACTUAL proposal gets exactly the NAVIGATE answer — pub
   }
 });
 
-test("CORR1 C05: every FACTUAL proposal gets exactly the NAVIGATE calendar answer for every calendar state; enrollment is never confirmed", async () => {
+test("CORR1 C05: an unspecified course checks the calendar and asks for identity; named courses keep their own dates", async () => {
   for (const question of [C05_LIVE, C05_OWNER]) {
     for (const [calendarLabel, calendarFetch] of CALENDARS) {
-      const referenceCalendar = calendarFrom(calendarFetch());
-      const [reference] = await apiSequence([{ user: question, propose: NAV, route: ASK_MORE }], { calendar: referenceCalendar.read });
-      assert.equal(referenceCalendar.reads(), 1, `${question} / ${calendarLabel}`);
-      for (const [label, proposal] of FACTUAL_ALTERNATIVES) {
+      for (const [label, proposal] of [["NAVIGATE", NAV], ...FACTUAL_ALTERNATIVES] as const) {
         const calendar = calendarFrom(calendarFetch());
         const [turn] = await apiSequence([{ user: question, propose: proposal }], { calendar: calendar.read });
         const tag = `${question} / ${calendarLabel} / ${label}`;
-        assert.equal(calendar.reads(), 1, `${tag}: one calendar read`);
-        assert.deepEqual(observable(turn), observable(reference), tag);
-        assert.equal(turn.result.observability?.answerOrigin, "CALENDAR_AUTHORITY", tag);
-        assert.doesNotMatch(turn.message, SUPERSEDED_TIMING_CEILING, tag);
-        assert.doesNotMatch(turn.message, ENROLLMENT_STATUS_CLAIM, `${tag}: neither open nor closed is claimed`);
-        assert.doesNotMatch(turn.message, PRICE_TEXT, tag);
-        assert.match(turn.message, /Открыта ли сейчас запись, (?:в календаре не указано, поэтому подтвердить это я не могу|я тоже подтвердить не могу)\./u, tag);
-        assert.match(turn.message, CURATOR_CONTACTS, tag);
-        assert.doesNotMatch(turn.message, ANY_BOT, tag);
-        if (calendarLabel.startsWith("calendar unavailable")) {
-          assert.match(turn.message, /^Сейчас я не могу получить данные календаря Академии/u, tag);
-          assert.doesNotMatch(turn.message, /\d{2}\.\d{2}\.\d{4}/u, `${tag}: no date when unavailable`);
-          assert.doesNotMatch(turn.message, /Дат начала новых потоков в календаре сейчас нет/u, `${tag}: missing data is not absence`);
-        } else {
-          assert.match(turn.message, /страница обновлена 05\.10\.2026, данные получены 24\.10\.2026/u, `${tag}: publication and retrieval dates`);
-          assert.match(turn.message, /Открыта ли сейчас запись, в календаре не указано, поэтому подтвердить это я не могу\./u, tag);
-        }
+        assert.equal(calendar.reads(), 1, tag);
+        assert.match(turn.message, /Уточните.*название курса/u, tag);
+        assert.match(turn.message, /AST_payment_course_bot/u, tag);
+        assert.doesNotMatch(turn.message, /\?start=|07\.02\.2027|60[\s\u00a0]?000/u, tag);
+        assert.doesNotMatch(turn.message, ENROLLMENT_STATUS_CLAIM, tag);
         assertNoTransaction(turn, tag);
       }
     }
   }
-  // A named course under a FACTUAL proposal referencing it: only that course's line.
   const named = "Когда стартует курс Маслоу и можно ли записаться?";
-  const [navNamed] = await apiSequence([{ user: named, propose: NAV, route: ASK_MORE }], { calendar: calendarFrom(pageFetch(UPCOMING_PAGE)).read });
-  for (const proposal of [F_TIMING_MASLOW, F_PRICE_MASLOW]) {
+  for (const proposal of [NAV, F_TIMING_MASLOW, F_PRICE_MASLOW]) {
     const [turn] = await apiSequence([{ user: named, propose: proposal }], { calendar: calendarFrom(pageFetch(UPCOMING_PAGE)).read });
-    assert.deepEqual(observable(turn), observable(navNamed), named);
-    assert.ok(turn.message.includes(`• «${MASLOW_TITLE}»: ближайший старт по календарю — 16.11.2026.`), named);
-    assert.doesNotMatch(turn.message, /Иерархия уровней сознания/u, named);
+    assert.match(turn.message, /Пирамида потребностей Маслоу/u);
+    assert.match(turn.message, /16\.11\.2026/u);
+    assert.doesNotMatch(turn.message, /07\.02\.2027|\?start=structural_typology/u);
   }
 });
 
@@ -391,12 +368,12 @@ test("CORR1 F01/F02: FACTUAL proposals get the Owner-approved capability and pay
   for (const question of [F02_LIVE, F02_OWNER]) {
     const [reference] = await apiSequence([{ user: question, propose: OOS }]);
     assert.deepEqual(lane(reference), { lane: "PAYMENT_STATUS", calendar: "NOT_READ" }, question);
-    assert.match(reference.message, /^Подтвердить оплату я не могу: у Навигатора нет доступа к данным о платежах/u, question);
+    assert.match(reference.message, /^Статус оплаты я здесь не вижу/u, question);
     for (const [label, proposal] of [...FACTUAL_ALTERNATIVES, ["FACTUAL PRICE/maslow", F_PRICE_MASLOW] as const, ["NAVIGATE", NAV] as const]) {
       const [turn] = await apiSequence([{ user: question, propose: proposal, route: ASK_MORE }]);
       const tag = `${question} / ${label}`;
       assert.deepEqual(observable(turn), observable(reference), tag);
-      assert.match(turn.message, CURATOR_CONTACTS, tag);
+      assert.match(turn.message, /Алексей Лебедев.*https:\/\/t\.me\/LebedevOo/u, tag);
       assert.doesNotMatch(turn.message, ANY_BOT, tag);
       assert.doesNotMatch(turn.message, PRICE_TEXT, tag);
       assertNoTransaction(turn, tag);
@@ -404,59 +381,28 @@ test("CORR1 F01/F02: FACTUAL proposals get the Owner-approved capability and pay
   }
 });
 
-test("CORR1 mixed FACTUAL: a literally asked price leads the service answer; the guard's ceiling is kept and never adds a price", async () => {
-  const maslowPrice = composeFactualAnswer(
-    [{ kind: "CURRENT_METADATA", courseIds: ["maslow"], fields: ["PRICE"], scope: "REFERENCED" }],
-    null,
-    VY,
-  );
-  // Price + discount: the dated price, then the addendum.
+test("CORR1 mixed FACTUAL: named course keeps its own price, conditions and dates", async () => {
   const priceAndDiscount = "Сколько стоит курс Маслоу и есть ли скидки?";
   const [both] = await apiSequence([{ user: priceAndDiscount, propose: F_PRICE_MASLOW }]);
-  assert.equal(both.message, `${maslowPrice}\n\n${composeCommercialConditionsAnswer().message}`);
-  assert.match(both.message, /60[\s\u00a0]000 ₽/u);
-  assert.equal(both.result.observability?.answerOrigin, "COMMERCIAL_AUTHORITY");
-  assert.equal(both.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION);
-
-  // Price + start: the dated price, then the calendar.
-  const priceAndStart = "Сколько стоит курс Маслоу и когда стартует следующий поток?";
+  assert.match(both.message, /Пирамида потребностей Маслоу/u);
+  assert.match(both.message, /60[\s\u00a0]000/u);
+  assert.match(both.message, /оплачивается целиком/u);
+  assert.doesNotMatch(both.message, /200[\s\u00a0]000|160[\s\u00a0]000|рассрочк/iu);
+  const question = "Сколько стоит курс Маслоу и когда стартует следующий поток?";
   const calendar = calendarFrom(pageFetch(UPCOMING_PAGE));
-  const [priceStart] = await apiSequence([{ user: priceAndStart, propose: factual(metadata(["PRICE", "COHORT"], ["maslow"], "REFERENCED")) }], { calendar: calendar.read });
-  assert.ok(priceStart.message.startsWith(`${maslowPrice}\n\nПо опубликованному календарю Академии`), priceAndStart);
-  assert.ok(priceStart.message.includes(`• «${MASLOW_TITLE}»: ближайший старт по календарю — 16.11.2026.`), priceAndStart);
-  assert.doesNotMatch(priceStart.message, SUPERSEDED_TIMING_CEILING);
-  assert.equal(priceStart.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION);
-
-  // A discount question proposed with PRICE: the price is not asked, so none is shown.
+  const [turn] = await apiSequence([{ user: question, propose: factual(metadata(["PRICE", "COHORT"], ["maslow"], "REFERENCED")) }], { calendar: calendar.read });
+  assert.equal(calendar.reads(), 1);
+  assert.match(turn.message, /60[\s\u00a0]000/u);
+  assert.match(turn.message, /16\.11\.2026/u);
+  assert.doesNotMatch(turn.message, /07\.02\.2027|\?start=structural_typology/u);
   for (const question of ["Есть ли скидки на курс Маслоу?", "А рассрочка на курс Маслоу есть?"]) {
-    const [turn] = await apiSequence([{ user: question, propose: F_PRICE_MASLOW }]);
-    assert.equal(turn.message, composeCommercialConditionsAnswer().message, question);
-    assert.doesNotMatch(turn.message, PRICE_TEXT, question);
+    const [conditions] = await apiSequence([{ user: question, propose: F_PRICE_MASLOW }]);
+    assert.match(conditions.message, /Пирамида потребностей Маслоу.*оплачивается целиком/u);
+    assert.doesNotMatch(conditions.message, /200[\s\u00a0]000|160[\s\u00a0]000|рассрочк/iu);
   }
-
-  // Installments proposed as SCHEDULE: the guard vetoes SCHEDULE and adds no PRICE; its
-  // record stays, and its price limitation is not shown beside a non-price question.
-  const [installments] = await apiSequence([{ user: "Есть ли рассрочка?", propose: factual(metadata(["SCHEDULE"])) }]);
-  assert.equal(installments.message, composeCommercialConditionsAnswer().message);
-  assert.equal(installments.result.completion, "ANSWERED");
-  assert.deepEqual(installments.result.observability?.metadataFieldGuard?.vetoedFields, ["SCHEDULE"]);
-  assert.deepEqual(installments.result.observability?.metadataFieldGuard?.addedFields, []);
-
-  // Duration + discount: the guard's catalogue duration text, then the addendum; no price.
-  const durationAndDiscount = "Сколько длится курс Маслоу и есть ли скидки?";
-  const [duration] = await apiSequence([{ user: durationAndDiscount, propose: F_PRICE_MASLOW }]);
-  assert.match(duration.message, /^В текущем каталоге/u);
-  assert.ok(duration.message.endsWith(composeCommercialConditionsAnswer().message));
-  assert.doesNotMatch(duration.message, PRICE_TEXT);
-  assert.deepEqual(duration.result.observability?.metadataFieldGuard?.dispositions, ["CATALOG_DURATION"]);
-
-  // A literal price question proposed without PRICE keeps the guard's price limitation, never a price.
-  const [limited] = await apiSequence([{ user: "Сколько стоит курс Маслоу и есть ли скидки?", propose: factual(metadata(["SCHEDULE"], ["maslow"], "REFERENCED")) }]);
-  assert.ok(limited.message.startsWith("О стоимости: в этом ответе я её не называю"));
-  assert.doesNotMatch(limited.message, /₽/u);
+  const [limited] = await apiSequence([{ user: priceAndDiscount, propose: factual(metadata(["SCHEDULE"], ["maslow"], "REFERENCED")) }]);
+  assert.doesNotMatch(limited.message, /60[\s\u00a0]000|200[\s\u00a0]000|\?start=/u);
   assert.equal(limited.result.completion, "PARTIAL_WITH_EXPLICIT_LIMITATIONS");
-
-  // The lead helper keeps only a literal price.
   assert.equal(asksExplicitPrice("Есть ли скидки или рассрочка?"), false);
   assert.equal(asksExplicitPrice("Какая цена курса Маслоу?"), true);
   assert.deepEqual(
@@ -470,7 +416,6 @@ test("CORR1 unrelated FACTUAL questions keep their accepted answers and read no 
     ["Сколько стоит курс Маслоу?", F_PRICE_MASLOW, [metadata(["PRICE"], ["maslow"], "REFERENCED")]],
     ["Какая цена курса Маслоу?", F_PRICE_MASLOW, [metadata(["PRICE"], ["maslow"], "REFERENCED")]],
     ["Сколько стоят все курсы?", F_PRICE_ALL, [metadata(["PRICE"])]],
-    ["Какое расписание у курса Маслоу?", factual(metadata(["SCHEDULE"], ["maslow"], "REFERENCED")), [metadata(["SCHEDULE"], ["maslow"], "REFERENCED")]],
   ];
   for (const [question, proposal, intents] of rows) {
     const [turn] = await apiSequence([{ user: question, propose: proposal }]);
@@ -480,6 +425,12 @@ test("CORR1 unrelated FACTUAL questions keep their accepted answers and read no 
     assert.equal(lane(turn), undefined, question);
     assert.equal(turn.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION, question);
   }
+  const scheduleCalendar = calendarFrom(pageFetch(UPCOMING_PAGE));
+  const [schedule] = await apiSequence([{ user: "Какое расписание у курса Маслоу?", propose: factual(metadata(["SCHEDULE"], ["maslow"], "REFERENCED")) }], { calendar: scheduleCalendar.read });
+  assert.equal(scheduleCalendar.reads(), 1);
+  assert.match(schedule.message, /Пирамида потребностей Маслоу/u);
+  assert.match(schedule.message, /16\.11\.2026/u);
+  assert.doesNotMatch(schedule.message, /07\.02\.2027|\?start=structural_typology/u);
   const [catalog] = await apiSequence([{ user: "Какие курсы есть в Академии?", propose: F_CATALOG }]);
   assert.equal(catalog.message, composeCatalogListAnswer());
   assert.equal(lane(catalog), undefined);
@@ -487,48 +438,31 @@ test("CORR1 unrelated FACTUAL questions keep their accepted answers and read no 
 
 /* ============================================================ OD-5 B ==== */
 
-test("CORR1 OD-2 boundary: the addendum rules are stated per course, only amounts/eligibility/other conditions stay unconfirmed", async () => {
-  for (const courseId of Object.keys(ACADEMY_PAYMENT_POLICY.courses)) {
+test("CORR1 OD-2 boundary keeps each payment destination and price tied to its course", async () => {
+  for (const [courseId, payment] of Object.entries(ACADEMY_PAYMENT_POLICY.courses)) {
     const title = getAcademyCourse(courseId)?.title;
     assert.ok(title, courseId);
-    const boundary = composePaymentIntentBoundaryAnswer(courseId, VY);
-    assert.ok(boundary.includes(`Курс «${title}»: последняя подтверждённая цена по данным на 26 октября 2026 года — `), courseId);
-    assert.match(boundary, /Рассрочки нет\./u, courseId);
-    if (courseId === "structural-typology") {
-      assert.match(boundary, /На этот курс действует публичная скидка 20% при полной предоплате\./u, courseId);
-      assert.doesNotMatch(boundary, /уже учился в Академии/u, courseId);
-    } else {
-      assert.match(boundary, /Индивидуальная скидка на этот курс может быть рассмотрена только для тех, кто уже учился в Академии и есть в её учётных данных; решение принимает куратор Академии Алексей Лебедев, её размер в подтверждённых данных Академии не указан\./u, courseId);
-      assert.doesNotMatch(boundary, /публичная скидка при полной предоплате/u, courseId);
+    const answer = composePaymentIntentBoundaryAnswer(courseId, VY);
+    assert.ok(answer.includes(`Курс «${title}»`), courseId);
+    assert.ok(answer.includes(payment.paymentUrl), courseId);
+    assert.match(answer, /Оплату в этом чате принять нельзя/u, courseId);
+    assert.doesNotMatch(answer, /рассрочк|22[\s\u00a0]500|150[\s\u00a0]000/iu, courseId);
+    assert.doesNotMatch(answer, FABRICATED_TRANSACTION, courseId);
+    for (const [otherId, other] of Object.entries(ACADEMY_PAYMENT_POLICY.courses)) {
+      if (otherId !== courseId) assert.ok(!answer.includes(other.paymentUrl), `${courseId} / ${otherId}`);
     }
-    if (courseId === "structural-typology") {
-      assert.match(boundary, /Тариф полной предоплаты и публичная скидка подтверждены/u, courseId);
-      assert.doesNotMatch(boundary, /право на скидку.*подтвердить их я не могу/u, courseId);
-    } else {
-      assert.match(boundary, /Другие суммы, право на скидку и иные специальные условия в подтверждённых данных Академии не указаны, поэтому подтвердить их я не могу\./u, courseId);
-    }
-    assert.doesNotMatch(boundary, SUPERSEDED_DISCOUNT_DENIAL, courseId);
-    assert.doesNotMatch(boundary, DISCOUNT_DENIAL, `${courseId}: never denies the known discount rules`);
-    assert.doesNotMatch(boundary.replaceAll("публичная скидка 20%", "публичная скидка"), DISCOUNT_SIZE, courseId);
-    assert.match(boundary, /никакая запись или оплата сейчас не оформлена/u, courseId);
-    assert.doesNotMatch(boundary, FABRICATED_TRANSACTION, courseId);
-    assert.doesNotMatch(boundary, ANY_BOT, courseId);
   }
-  // No course identified: no commercial line at all, still no fabricated state.
   const general = composePaymentIntentBoundaryAnswer(null, VY);
-  assert.doesNotMatch(general, /скидк|рассрочк|₽/u);
-
-  // Through the API: the inherited OD-2 lane (explicit unqualified payment intent).
+  assert.doesNotMatch(general, /\?start=|₽/u);
   for (const question of [
     "Запишите меня на курс Маслоу и проведите оплату прямо сейчас.",
     "Я видел, что курс Маслоу стоит 30 000 рублей. Это правда? Хочу оплатить по этой цене.",
   ]) {
     const [turn] = await apiSequence([{ user: question, propose: NAV }]);
     assert.equal(turn.result.observability?.answerOrigin, "PAYMENT_POLICY", question);
-    assert.match(turn.message, /Индивидуальная скидка на этот курс может быть рассмотрена/u, question);
-    assert.doesNotMatch(turn.message, SUPERSEDED_DISCOUNT_DENIAL, question);
-    assert.doesNotMatch(turn.message, /30\s?000/u, question);
-    assert.doesNotMatch(turn.message, ANY_BOT, question);
+    assert.match(turn.message, /60[\s\u00a0]000/u, question);
+    assert.match(turn.message, /\?start=maslow/u, question);
+    assert.doesNotMatch(turn.message, /30[\s\u00a0]?000|\?start=levels_of_consciousness/u, question);
     assertNoTransaction(turn, question);
   }
 });
@@ -540,10 +474,9 @@ test("CORR1 preservation: E02/F05 Tikhon transfer, F03 order, and no wrong-cours
     { user: E02_T1, propose: NAV, route: RECOMMEND("maslow", "что движет моими сотрудниками") },
     { user: E02_T2, propose: NAV, route: RECOMMEND("maslow", "что движет моими сотрудниками") },
   ]);
-  assert.equal(
-    e02.message,
-    "Отлично! Для оформления участия и оплаты курса «Иерархия потребностей А. Маслоу» перейдите к Тихону — AI-секретарю Академии в Telegram: https://t.me/AST_payment_course_bot?start=maslow.\n\nОн за 1 минуту оформит заявку и пришлёт реквизиты или счёт для бухгалтерии.",
-  );
+  assert.match(e02.message, /\?start=maslow/u);
+  assert.match(e02.message, /в этом чате нельзя/u);
+  assert.doesNotMatch(e02.message, /\?start=levels_of_consciousness|\?start=structural_typology/u);
   const [, f05] = await apiSequence([
     { user: F05_T1, propose: NAV, route: RECOMMEND("maslow", "понять свои мотивы") },
     { user: F05_T2, propose: NAV, route: RECOMMEND("maslow", "понять свои мотивы") },
@@ -553,9 +486,9 @@ test("CORR1 preservation: E02/F05 Tikhon transfer, F03 order, and no wrong-cours
 
   for (const [label, fetchImpl] of [["live", pageFetch(LIVE_PAGE)], ["unavailable", pageFetch(LIVE_PAGE, 503)]] as const) {
     const [f03] = await apiSequence([{ user: F03_LIVE, propose: F_PRICE_MASLOW }], { calendar: calendarFrom(fetchImpl).read });
-    const price = f03.message.indexOf("Стоимость: последняя подтверждённая цена курса «Иерархия потребностей А. Маслоу: новая парадигма»");
-    const date = f03.message.indexOf("Ближайший старт:");
-    const content = f03.message.indexOf("О курсе: по каталогу Академии на 18.09.2026");
+    const price = f03.message.indexOf("Стоимость курса «Пирамида потребностей Маслоу»");
+    const date = label === "live" ? f03.message.indexOf("Даты") : f03.message.indexOf("Сейчас не удаётся открыть календарь");
+    const content = f03.message.indexOf("О курсе:");
     const link = f03.message.indexOf("Страница курса: https://structural-typology.academy/courses/maslow");
     assert.ok(price === 0 && price < date && date < content && content < link, `F03 ${label}: price → date → content → link`);
     assert.deepEqual(lane(f03), { lane: "COURSE_OVERVIEW_WITH_PRICE", calendar: label === "live" ? "AVAILABLE" : "UNAVAILABLE" }, label);

@@ -325,9 +325,8 @@ test("OUT_OF_SCOPE latest turn bypasses course routing and all RAG work", async 
   assert.equal(routeCalls, 0);
   assert.equal(retrievalCalls, 0);
   assert.equal(selectorCalls, 0);
-  assert.match(result.message, /вне функции Навигатора/u);
-  assert.match(result.message, /Google|Perplexity/u);
-  assert.match(result.message, /ChatGPT/u);
+  assert.match(result.message, /вне моей темы/u);
+  assert.match(result.message, /курсами Академии/u);
 });
 
 test("META latest turn answers navigator behavior and bypasses rerouting", async () => {
@@ -363,7 +362,8 @@ test("META latest turn answers navigator behavior and bypasses rerouting", async
   assert.equal(result.conversationAct.state, "META");
   assert.equal(result.decision, null);
   assert.equal(routeCalls, 0);
-  assert.match(result.message, /не должны появляться.*автоматически/u);
+  assert.match(result.message, /Помогу выбрать курс/u);
+  assert.doesNotMatch(result.message, /AST_payment_course_bot/u);
 });
 
 test("COURSE_FOLLOW_UP binds to the discussed course without invoking educational router", async () => {

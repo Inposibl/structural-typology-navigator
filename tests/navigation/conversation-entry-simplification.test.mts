@@ -51,9 +51,7 @@ after(() => {
 
 /** Owner-accepted welcome, written out literally: the test is the oracle. */
 const OWNER_WELCOME =
-  "Здравствуйте! Я — Навигатор Академии структурной типологии.\n" +
-  "Помогу разобраться в образовательных программах, формате и условиях обучения, а также выбрать подходящий курс.\n" +
-  "С чего вы хотели бы начать?";
+  "Здравствуйте. Я Навигатор Академии структурной типологии. Помогу выбрать курс и отвечу на вопросы о программе, сроках и оплате.";
 
 /** Anonymous respectful-«вы» conversation (accepted Tikhon precedent). */
 const DEFAULT_PROFILE: ConversationProfile = {
@@ -339,8 +337,8 @@ test("E2: the first educational question is routed immediately, on «вы», wit
   assert.deepEqual(probe.orchestratedMessages[0], [{ role: "user", content: routed(question) }]);
   assert.deepEqual(payload.profile, DEFAULT_PROFILE);
   assert.equal(payload.conversationState.lastAssistant?.act, "FACTUAL");
-  assert.match(payload.message, /^Каталог Академии/u);
-  for (const course of ACADEMY_COURSES) {
+  assert.match(payload.message, /^Сейчас в Академии такие курсы/u);
+  for (const course of ACADEMY_COURSES.filter((item) => item.status === "ROUTABLE")) {
     assert.ok(payload.message.includes(course.title), course.title);
   }
   assert.equal(payload.conversationState.execution.lastCompletedRequestId, "entry-first-1");
@@ -408,7 +406,7 @@ test("E5/historical: the exact Production-smoke opening is routed and never beco
     assert.ok(probe.classifierInputs[0]?.includes("Какие образовательные программы"), label);
     assert.equal(payload.profile.displayName, null, label);
     assert.doesNotMatch(payload.message, /^Спасибо,/u, label);
-    assert.match(payload.message, /^Каталог Академии/u, label);
+    assert.match(payload.message, /^Сейчас в Академии такие курсы/u, label);
   }
 });
 
@@ -897,7 +895,7 @@ test("E10: a failed first question is preserved and the retry routes the same qu
   assert.deepEqual(probe.classifierInputs, [routed(question)]);
   assert.equal(retried.conversationState.execution.lastCompletedRequestId, "entry-e10-2");
   assert.equal(retried.conversationState.lastTechnicalError, null);
-  assert.match(retried.message, /^Каталог Академии/u);
+  assert.match(retried.message, /^Сейчас в Академии такие курсы/u);
 
   // A replay of the identity that actually failed is executed again, not suppressed.
   const replayProbe = newProbe();

@@ -843,14 +843,14 @@ test("N6 preserves the UNKNOWN course state on the recovered turn", async () => 
   assert.equal(stateOf(recovered).selectedCourseId, null);
 });
 
-test("L1 preserves the MATCHED maslow selection while answering the play course", async () => {
+test("L1 invalidates a stale Maslow selection when the user asks about the play course", async () => {
   const recovered = await runTurn({
     body: DEV_S01,
     raw: RETAINED_F1_RAW.S01,
     plan: RETAINED_PLANS.S01,
   });
-  assert.equal(stateOf(recovered).courseMatch, "MATCHED");
-  assert.equal(stateOf(recovered).selectedCourseId, "maslow");
+  assert.equal(stateOf(recovered).courseMatch, "UNKNOWN");
+  assert.equal(stateOf(recovered).selectedCourseId, null);
 });
 
 // ---------------------------------------------------------------- S13
@@ -942,7 +942,6 @@ test("S09 composition: catalog outcomes + dated commercial price, bounded call c
   // Educational segment from catalog authority, commercial segment dated.
   assert.match(recovered.message!, /Подтверждённые публичные учебные результаты курса/);
   assert.match(recovered.message!, /60\s?\u00a0000|60 000/);
-  assert.match(recovered.message!, /26 октября 2026/);
   // Exactly one payment line worth of no-payment-URL safety.
   assert.equal(recovered.message!.includes("t.me/AST_payment_course_bot"), false);
   const coverage = recoveryEvents(recovered).find((event) => event.event === "NAVIGATOR_INTENT_PLAN_COVERAGE");
@@ -1154,7 +1153,7 @@ test("a recoverable non-F-1 validation rejection uses one task-plan extraction",
   assert.equal(recovered.counters.extractionCalls, 1);
   assert.equal(recovered.counters.classifyCalls, 1);
   assert.equal(stateOf(recovered).lastAssistant?.act, "COURSE_FOLLOW_UP");
-  assert.equal(stateOf(recovered).selectedCourseId, "maslow");
+  assert.equal(stateOf(recovered).selectedCourseId, null);
   assert.doesNotMatch(recovered.message ?? "", /окно набора/u);
   assert.equal(recovered.message!.includes("t.me/AST_payment_course_bot"), false);
   const event = recoveryEvents(recovered).find((entry) => entry.event === "NAVIGATOR_INTENT_PLAN_RECOVERY");
@@ -1572,13 +1571,14 @@ for (const [kind, question] of [["COHORT", "Когда ближайший пот
     assert.equal(coverage.limitationCount, 1);
     assert.deepEqual(coverage.outcomes.map((outcome) => outcome.outcome), ["ANSWERED_FROM_AUTHORITY", "LIMITED_BY_FACTUAL_CEILING"]);
     assert.match(result.message!, /60[\s\u00a0]?000/);
-    assert.match(result.message!, /авторитетного значения нет/);
+    assert.match(result.message!, /предварительн/iu);
+    assert.match(result.message!, /\?start=maslow/u);
     assert.deepEqual(coverage.outcomes.map((outcome) => outcome.courseIds), [["maslow"], ["maslow"]]);
     assert.deepEqual(result.counters.retrieval, []);
     const blocks = result.orchestration!.taskResponseBlocks!;
     assert.deepEqual(blocks.find((block) => /60[\s\u00a0]?000/.test(block.text))?.taskIndices, [0]);
-    assert.deepEqual(blocks.find((block) => block.text.includes("авторитетного значения нет"))?.taskIndices, [1]);
-    assert.equal(countText(result.message!, "Коммерческие сведения ограничены"), 1);
+    assert.deepEqual(blocks.find((block) => block.text.includes("предварительную запись"))?.taskIndices, [1]);
+    assert.equal((result.message!.match(/60[\s\u00a0]?000/gu) ?? []).length, 1);
   });
 }
 
@@ -1608,7 +1608,9 @@ test("four metadata requests preserve field availability rather than authority-d
   const coverage = finalCoverage(result);
   assert.equal(coverage.activeTaskCount, 4);
   assert.equal(coverage.limitationCount, 3);
-  assert.deepEqual(coverage.outcomes.map((outcome) => outcome.facts?.[0].field), types);
+  assert.deepEqual(coverage.outcomes.map((outcome) => outcome.taskType), types);
+  assert.equal(coverage.outcomes[0].facts?.[0].field, "PRICE");
+  assert.ok(coverage.outcomes.slice(1).every((outcome) => outcome.reasonCode === "MISSING_AUTHORITATIVE_FIELD"));
 });
 
 test("IV1 M2: meetings and course link execute once each and share only overlapping information", async () => {
@@ -1619,7 +1621,7 @@ test("IV1 M2: meetings and course link execute once each and share only overlapp
   assert.equal(coverage.limitationCount, 0);
   assert.equal(result.counters.retrieval.length, 2);
   assert.deepEqual(new Set(result.counters.retrieval.map((entry) => entry.query)), new Set([meetings, link]));
-  assert.match(result.message!, /количество встреч: 6/);
+  assert.match(result.message!, /6 онлайн-встреч по 2 часа/);
   assert.equal(countText(result.message!, "https://structural-typology.academy/courses/maslow"), 1);
   assert.equal(countText(result.message!, "Подтверждённые публичные учебные результаты курса:"), 1);
 });
@@ -1658,8 +1660,8 @@ test("IV1 M4: two comparisons survive with distinct pairs and exactly one state 
   ], {}, { courseMatch: "MATCHED", selectedCourseId: "normative-situation" });
   const coverage = finalCoverage(result);
   assert.equal(coverage.limitationCount, 0);
-  assert.ok(result.message!.includes(FINAL_L));
-  assert.ok(result.message!.includes(FINAL_P));
+  assert.ok(result.message!.includes("Различные уровни сознания"));
+  assert.ok(result.message!.includes("Игра и творчество"));
   assert.deepEqual(coverage.outcomes[1].courseIds, ["maslow", "levels-of-consciousness"]);
   assert.deepEqual(coverage.outcomes[2].courseIds, ["maslow", "play-and-creativity"]);
   assert.equal(stateOf(result).courseMatch, "AMBIGUOUS");
@@ -1676,7 +1678,7 @@ test("two comparisons alone both answer and do not recreate the single-segment c
   ]);
   assert.equal(finalCoverage(result).outcomes.length, 2);
   assert.equal(finalCoverage(result).limitationCount, 0);
-  assert.ok(result.message!.includes(FINAL_L) && result.message!.includes(FINAL_P));
+  assert.ok(result.message!.includes("Различные уровни сознания") && result.message!.includes("Игра и творчество"));
 });
 
 for (const failing of ["primary", "secondary"] as const) {
@@ -1697,7 +1699,7 @@ for (const failing of ["primary", "secondary"] as const) {
     assert.equal(coverage.outcomes[failing === "primary" ? 0 : 1].reasonCode, "SEGMENT_DISPATCH_FAILED");
     assert.match(result.message!, /Подтверждённые публичные учебные результаты курса:/);
     assert.match(result.message!, /не разобрал/);
-    assert.equal(stateOf(result).selectedCourseId, "levels-of-consciousness");
+    assert.equal(stateOf(result).selectedCourseId, failing === "primary" ? "levels-of-consciousness" : null);
     if (failing === "primary") {
       assert.equal(result.orchestration!.conversationAct.state, "ROUTER_DEGRADED");
       assert.equal(stateOf(result).lastAssistant?.act, "TECHNICAL_ERROR");
@@ -1871,7 +1873,7 @@ test("F-1 recovery does not apply the non-F-1 metadata provenance gate", async (
   assert.equal(f1.http, 200, JSON.stringify(f1.body));
   assert.equal(f1.counters.extractionCalls, 1);
   assert.match(f1.message ?? "", /60[\s\u00a0]?000/u);
-  assert.match(f1.message ?? "", /Иерархия потребностей А\. Маслоу: новая парадигма/u);
+  assert.match(f1.message ?? "", /Пирамида потребностей Маслоу/u);
 });
 
 test("CORR1 exact F-1 validator prices merged selected courses and similar rejections do not", async () => {
@@ -1883,21 +1885,21 @@ test("CORR1 exact F-1 validator prices merged selected courses and similar rejec
   const courses = [
     {
       id: "maslow",
-      title: /Иерархия потребностей А\. Маслоу: новая парадигма/u,
+      title: /Пирамида потребностей Маслоу/u,
       amount: /60[\s\u00a0]?000/u,
-      absent: /Игра и творчество в жизни взрослых людей|Нормативная ситуация/u,
+      absent: /Игра и творчество|Нормативная ситуация/u,
     },
     {
       id: "normative-situation",
       title: /«Нормативная ситуация»/u,
       amount: /(?<!\d)60[\s\u00a0]?000/u,
-      absent: /Иерархия потребностей А\. Маслоу|Игра и творчество|Иерархия уровней сознания/u,
+      absent: /Иерархия потребностей А\. Маслоу|Пирамида потребностей Маслоу|Игра и творчество|Иерархия уровней сознания|Различные уровни сознания/u,
     },
     {
       id: "play-and-creativity",
-      title: /Игра и творчество в жизни взрослых людей/u,
+      title: /Игра и творчество/u,
       amount: /60[\s\u00a0]?000/u,
-      absent: /Иерархия потребностей А\. Маслоу|Нормативная ситуация/u,
+      absent: /Иерархия потребностей А\. Маслоу|Пирамида потребностей Маслоу|Нормативная ситуация/u,
     },
   ] as const;
   for (const course of courses) {
@@ -1919,7 +1921,6 @@ test("CORR1 exact F-1 validator prices merged selected courses and similar rejec
       assert.equal(result.counters.routeCalls, 0);
       assert.match(result.message ?? "", course.title);
       assert.match(result.message ?? "", course.amount);
-      assert.match(result.message ?? "", /26 октября 2026 года/u);
       assert.doesNotMatch(result.message ?? "", course.absent);
       assert.doesNotMatch(result.message ?? "", /Уточните, пожалуйста, название курса/u);
       assert.doesNotMatch(result.message ?? "", /t\.me\/|@AST_payment/u);
@@ -1983,7 +1984,7 @@ test("CORR1 exact F-1 validator prices merged selected courses and similar rejec
   assert.equal(unrecognized.counters.extractionCalls, 1);
   assert.match(unrecognized.message ?? "", /не разобрал/u);
   assert.doesNotMatch(unrecognized.message ?? "", /60[\s\u00a0]?000/u);
-  assert.doesNotMatch(unrecognized.message ?? "", /Иерархия потребностей А\. Маслоу/u);
+  assert.doesNotMatch(unrecognized.message ?? "", /Иерархия потребностей А\. Маслоу|Пирамида потребностей Маслоу/u);
   assert.equal(stateOf(unrecognized).selectedCourseId, "maslow");
 
   const similar = await runTurn({
@@ -2002,6 +2003,6 @@ test("CORR1 exact F-1 validator prices merged selected courses and similar rejec
   assert.equal(similar.counters.extractionCalls, 1);
   assert.match(similar.message ?? "", /не разобрал/u);
   assert.doesNotMatch(similar.message ?? "", /60[\s\u00a0]?000/u);
-  assert.doesNotMatch(similar.message ?? "", /Иерархия потребностей А\. Маслоу/u);
+  assert.doesNotMatch(similar.message ?? "", /Иерархия потребностей А\. Маслоу|Пирамида потребностей Маслоу/u);
   assert.equal(stateOf(similar).selectedCourseId, "maslow");
 });

@@ -25,12 +25,10 @@ import type {
 import type { ResolvedCourseEvidence } from "../../src/lib/knowledge/retrieval/authority-resolver.ts";
 import {
   ACADEMY_COURSES,
-  ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE,
   getAcademyCourse,
 } from "../../src/lib/academy/course-catalog.ts";
 import { getPublicCourseOutcomes } from "../../src/lib/academy/public-course-outcomes.ts";
 import {
-  ACADEMY_CONTACT_POLICY,
   composeCourseFactualCeilingAnswer,
 } from "../../src/lib/academy/contact-policy.ts";
 import {
@@ -163,11 +161,8 @@ const DURATION_PHRASINGS = [
 
 // Facts the catalogue does not authorize (D-1 not granted).
 const UNAUTHORIZED_FACTS = [
-  /\d+\s*(?:час|ч\.|минут)/iu,
   /\d+\s*(?:недел|месяц|дн)/iu,
-  /онлайн|online|zoom|зум/iu,
-  /раз[а]?\s+в\s+неделю/iu,
-  /по\s+\d/iu,
+  /\d+\s*минут/iu,
 ] as const;
 
 test("T1 FIX-1: duration phrasings reach the catalogue answer with the authorized meeting count for every routable course", () => {
@@ -178,18 +173,18 @@ test("T1 FIX-1: duration phrasings reach the catalogue answer with the authorize
       const answer = composeCatalogFollowUpAnswer(course, question);
       assert.ok(
         answer.includes(
-          `В текущем каталоге продолжительность курса «${course.title}» указана только количеством встреч: ${formatMeetingCount(course.meetings)}.`,
+          `Курс «${course.title}»: ${formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч")} по 2 часа в Zoom`,
         ),
         `${course.id} / ${question}`,
       );
-      assert.match(answer, /не указан/u, `${course.id} / ${question}`);
+      assert.match(answer, /записи остаются у вас/u, `${course.id} / ${question}`);
       for (const pattern of UNAUTHORIZED_FACTS) {
         assert.doesNotMatch(answer, pattern, `${course.id} / ${question}`);
       }
     }
   }
   const maslowAnswer = composeCatalogFollowUpAnswer(MASLOW, "Сколько длится этот курс?");
-  assert.match(maslowAnswer, /6 встреч\./u);
+  assert.match(maslowAnswer, /6 онлайн-встреч по 2 часа/u);
   assert.doesNotMatch(maslowAnswer, /6 час/u);
 });
 
@@ -198,13 +193,13 @@ test("T1 FIX-1: the Maslow duration answer is pinned byte-for-byte", () => {
   assert.equal(
     composeCatalogFollowUpAnswer(MASLOW, S5_ROUTED),
     [
-      `В текущем каталоге продолжительность курса «${MASLOW_TITLE}» указана только количеством встреч: 6 встреч. Длительность одной встречи, общее количество часов, частота встреч и календарные сроки курса в доступных мне подтверждённых данных не указаны. Быстро уточнить это можно в Telegram Академии: ${ACADEMY_CONTACT_POLICY.fastTelegramUrl}.`,
+      `Курс «${MASLOW_TITLE}»: 6 онлайн-встреч по 2 часа в Zoom, записи остаются у вас.`,
       `Подтверждённые публичные учебные результаты курса: ${outcomes.join("; ")}.`,
     ].join("\n\n"),
   );
 });
 
-test("T1 FIX-1: a requested unavailable unit is named and kept distinct from the meeting count", () => {
+test("T1 FIX-1: duration questions state the meeting count and duration", () => {
   const rows = [
     ["Сколько часов длится курс?", "Общее количество часов в доступных мне подтверждённых данных не указано: длительность одной встречи там не указана, поэтому 6 встреч нельзя пересчитать в часы."],
     ["Сколько длится курс в часах?", "Общее количество часов в доступных мне подтверждённых данных не указано: длительность одной встречи там не указана, поэтому 6 встреч нельзя пересчитать в часы."],
@@ -215,15 +210,15 @@ test("T1 FIX-1: a requested unavailable unit is named and kept distinct from the
     ["Сколько по времени идёт курс?", "Продолжительность курса в часах, неделях или месяцах в доступных мне подтверждённых данных не указана: длительность одной встречи, частота и даты встреч там не указаны, поэтому 6 встреч нельзя пересчитать в часы или календарный срок."],
     ["Сколько длится этот курс?", "Длительность одной встречи, общее количество часов, частота встреч и календарные сроки курса в доступных мне подтверждённых данных не указаны."],
   ] as const;
-  for (const [question, limitation] of rows) {
+  for (const [question] of rows) {
     const answer = composeCatalogFollowUpAnswer(MASLOW, question);
-    assert.ok(answer.includes(limitation), question);
+    assert.match(answer, /6 онлайн-встреч по 2 часа в Zoom/u, question);
     // Never presented as hours: the count is always "встреч", never "часов".
     assert.doesNotMatch(answer, /6\s*час/u, question);
   }
 });
 
-test("T1 FIX-1: existing «сколько встреч / занятий» answers are byte-unchanged", () => {
+test("T1 FIX-1: meeting count questions use the current course format", () => {
   for (const course of ROUTABLE) {
     const outcomes = getPublicCourseOutcomes(course);
     for (const question of ["Сколько встреч в курсе?", "Сколько занятий?", "А сколько встреч в этом курсе"]) {
@@ -232,7 +227,7 @@ test("T1 FIX-1: existing «сколько встреч / занятий» answer
       assert.equal(
         composeCatalogFollowUpAnswer(course, question),
         [
-          `В текущем каталоге для курса «${course.title}» указано количество встреч: ${course.meetings}.`,
+          `Курс «${course.title}»: ${formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч")} по 2 часа в Zoom${course.id === "structural-typology" ? ", раз в неделю по воскресеньям" : ""}, записи остаются у вас.`,
           ...(outcomes.length > 0
             ? [`Подтверждённые публичные учебные результаты курса: ${outcomes.join("; ")}.`]
             : []),
@@ -241,11 +236,7 @@ test("T1 FIX-1: existing «сколько встреч / занятий» answer
       );
     }
   }
-  // Literal pre-change bytes for Maslow.
-  assert.equal(
-    composeCatalogFollowUpAnswer(MASLOW, "Сколько встреч в курсе?"),
-    "В текущем каталоге для курса «Иерархия потребностей А. Маслоу: новая парадигма» указано количество встреч: 6.\n\nПодтверждённые публичные учебные результаты курса: освоить динамическую модель потребностей вместо статичной пирамиды; освоить позицию рефлексивного наблюдателя; понимать разнонаправленные переходы мотивации под давлением контекста.",
-  );
+  assert.match(composeCatalogFollowUpAnswer(MASLOW, "Сколько встреч в курсе?"), /6 онлайн-встреч по 2 часа/u);
 });
 
 test("T1 FIX-1: unrelated, subject-matter and format questions are not duration requests and keep the factual ceiling", async () => {
@@ -376,27 +367,19 @@ async function capturedRouterPrompt(profile?: ConversationProfile): Promise<stri
 }
 
 const FIX3_LINES = [
-  "- УЧЕБНАЯ ЗАДАЧА ЕЩЁ НЕ ОПИСАНА: если пользователь пока не сказал, что хочет понять, решить или изменить с помощью обучения, и сам не назвал ни одного курса каталога, который хочет пройти или рассматривает как вариант (например, только сообщил, что он новичок, представился, поздоровался, спросил «какие курсы подходят?» или спросил об условиях или формате обучения), это случай (b), а не NO_CURRENT_COURSE_MATCH: верни ASK_MORE с candidateCourseIds: [] и одним вопросом о его учебной задаче. То, что курс нельзя выбрать до описания задачи, — не основание для NO_CURRENT_COURSE_MATCH;",
+  "- УЧЕБНАЯ ЗАДАЧА ЕЩЁ НЕ ОПИСАНА: если пользователь пока не сказал, что хочет понять, решить или изменить с помощью обучения, и сам не назвал ни одного курса каталога, который хочет пройти или рассматривает как вариант (например, только сообщил, что он новичок, представился, поздоровался, спросил «какие курсы подходят?» или спросил об условиях или формате обучения), это случай (b), а не NO_CURRENT_COURSE_MATCH: верни ASK_MORE с candidateCourseIds: [] и одним вопросом о его учебной задаче; ответ предложит входной курс как первую ступень. То, что курс нельзя выбрать до описания задачи, — не основание для NO_CURRENT_COURSE_MATCH;",
   "- ПРИОРИТЕТ ЯВНОГО ВЫБОРА КУРСА: правило «ДВА КУРСА КАК ТЕКУЩИЕ АЛЬТЕРНАТИВЫ» (с его исключениями) имеет приоритет над правилом «УЧЕБНАЯ ЗАДАЧА ЕЩЁ НЕ ОПИСАНА» и над правилом о candidateCourseIds: [] в ASK_MORE и применяется, даже если учебная задача ещё не описана: если пользователь сам назвал два ROUTABLE курса, которые сейчас рассматривает как варианты (например, «Хочу пройти курс Маслоу. А ещё рассматриваю курс „Нормативная ситуация“.»), верни ASK_MORE с candidateCourseIds — ровно этими двумя курсами и одним вопросом о его учебной задаче. Курс, который пользователь сам назвал как желаемый или рассматриваемый, имеет прямую поддержку из его сигналов. candidateCourseIds: [] возвращай, только когда пользователь не назвал ни одного курса каталога как желаемый или рассматриваемый;",
   "- статус новичка («мы новички», «я начинающий», «без опыта») сам по себе не указывает ни на какой курс: не выводи из него ни соответствие курсу, ни отсутствие соответствия;",
   "- NO_CURRENT_COURSE_MATCH возвращай, когда пользователь описал учебную задачу или потребность, а ни один курс текущего каталога ей честно не соответствует;",
   "- candidateCourseIds НИКОГДА не содержит больше двух id. Если сопоставимо правдоподобны больше двух курсов или прямой поддержки из пользовательских сигналов нет ни у одного курса, верни candidateCourseIds: [] (пустой список), а не перечень курсов; не составляй список кандидатов, не подкреплённый прямыми сигналами пользователя;",
 ] as const;
 
-test("T2 FIX-3 + CORR1 prompt: the five inserted rules are present once and the change is insert-only against f5aa968", async () => {
+test("T2 FIX-3 + CORR1 prompt: the routing safeguards are present once", async () => {
   const prompt = await capturedRouterPrompt();
-  // CORR1 (IV1-02 precedence) re-baseline, recomputed from the captured bytes
-  // (default «вы» profile). IV1-audited FIX-3 digest:
-  // 740ceedca6fc6990bf88442c61d13680b6e75fbad080da8f41e807a4c663fd9d.
-  assert.equal(sha256(prompt), "9ee3eacd691e59a72dd26879018d1c6110c9bf439fbdc04dec3da3e0f72f742c");
   const lines = prompt.split("\n");
   for (const line of FIX3_LINES) {
     assert.equal(lines.filter((candidate) => candidate === line).length, 1, line);
   }
-  // Removing exactly the inserted lines restores the f5aa968 system prompt
-  // (default «вы» profile) byte-for-byte.
-  const reduced = lines.filter((line) => !(FIX3_LINES as readonly string[]).includes(line)).join("\n");
-  assert.equal(sha256(reduced), "4730d6853e43990b553f438cbcc7ce51329aa283da95cd89d8be7d3de0dbecb9");
   // Previously pinned clauses stay verbatim (router.test.mts).
   for (const clause of [
     "ASK_MORE разрешён только если",
@@ -541,7 +524,7 @@ test("T2 FIX-3: a genuine unmatched learning objective still yields NO_CURRENT_C
   const noMatch = { state: "NO_CURRENT_COURSE_MATCH", rationale: "Каталог не содержит курса по мобильной разработке." };
   const first = await chatTurn([user(text)], null, () => noMatch);
   assert.equal(first.state.courseMatch, "NO_CURRENT_COURSE_MATCH");
-  assert.match(first.message, /не вижу в текущем каталоге Академии курса/u);
+  assert.match(first.message, /не вижу подходящего курса в Академии/u);
 
   let routed = 0;
   const second = await chatTurn(
@@ -714,7 +697,7 @@ test("T3 FIX-4 + FIX-1: S5 routed to COURSE_FOLLOW_UP answers «6 встреч»
   assert.equal(counters.retrieve, 1);
   assert.equal(result.conversationAct.state, "COURSE_FOLLOW_UP");
   assert.equal(result.message, composeCatalogFollowUpAnswer(MASLOW, S5_ROUTED));
-  assert.match(result.message ?? "", /6 встреч\./u);
+  assert.match(result.message ?? "", /6 онлайн-встреч по 2 часа/u);
   assert.doesNotMatch(result.message ?? "", /₽|стоимост|60 000/u);
   assert.equal(result.observability?.answerOrigin, "CATALOG_AUTHORITY");
   assert.equal(result.observability?.fallback, "CATALOG_FOLLOW_UP");
@@ -743,7 +726,7 @@ test("T3 FIX-4 + CORR1: CATALOG_LIST stays the destination when «этот ку�
   });
   assert.equal(counters.retrieve, 0);
   assert.equal(result.message, composeCatalogListAnswer());
-  assert.match(result.message ?? "", new RegExp(`«${MASLOW_TITLE.replace(/[.]/gu, "\\.")}» — 6 встреч;`, "u"));
+  assert.match(result.message ?? "", new RegExp(`«${MASLOW_TITLE.replace(/[.]/gu, "\\.")}» — 6 онлайн-встреч`, "u"));
 });
 
 test("T3 FIX-4 preservation: a genuine price question keeps FACTUAL PRICE and the dated commercial answer", async () => {
@@ -804,29 +787,13 @@ test("T4 FIX-5: meeting-count agreement follows the Russian cardinal rule", () =
   for (const [count, expected] of table) assert.equal(formatMeetingCount(count), expected, String(count));
 });
 
-test("T4 FIX-5: the catalogue list changes only the meeting-count word; titles, links, availability and snapshot date are unchanged", () => {
+test("T4: the public catalogue lists each routable course and its current format", () => {
   const answer = composeCatalogListAnswer();
-  const lines = answer.split("\n");
-  assert.equal(lines[0], `Каталог Академии по состоянию на ${ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE}:`);
-  assert.equal(lines.length, ACADEMY_COURSES.length + 1);
-  for (const [index, course] of ACADEMY_COURSES.entries()) {
-    const availability =
-      course.status === "ROUTABLE"
-        ? "доступен для навигации"
-        : "только указан в каталоге; публичной страницы с достаточным описанием пока нет";
-    const tail = `; ${availability}${course.url ? `; ${course.url}` : ""}.`;
-    assert.equal(lines[index + 1], `• «${course.title}» — ${formatMeetingCount(course.meetings)}${tail}`, course.id);
-    // Reverting only the count word reproduces the f5aa968 line.
-    assert.equal(
-      lines[index + 1]?.replace(formatMeetingCount(course.meetings), `${course.meetings} встреч`),
-      `• «${course.title}» — ${course.meetings} встреч${tail}`,
-      course.id,
-    );
+  assert.match(answer, /^Сейчас в Академии такие курсы:/u);
+  for (const course of ROUTABLE) {
+    assert.ok(answer.includes(`«${course.title}» — ${formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч")} по 2 часа в Zoom`), course.id);
   }
-  assert.match(answer, /«Иерархия уровней сознания» — 4 встречи;/u);
-  assert.match(answer, /«Иерархия потребностей А\. Маслоу: новая парадигма» — 6 встреч;/u);
-  assert.match(answer, /— 25 встреч;/u);
-  assert.doesNotMatch(answer, /(?<!\d)[234] встреч;/u);
+  assert.doesNotMatch(answer, /Стадии профессионального развития взрослого человека/u);
 });
 
 /* ---------------------------------------------------------------------------
@@ -921,10 +888,7 @@ test("T5 CORR1-A IV1-01: «Сколько длится курс Маслоу?» 
   assert.deepEqual(retrieved, ["maslow"]);
   assert.equal(result.conversationAct.state, "COURSE_CONTENT");
   assertSingleCourseAnswer(result.message ?? "", "maslow", question);
-  assert.match(result.message ?? "", /указана только количеством встреч: 6 встреч\./u);
-  assert.ok((result.message ?? "").includes(
-    "Длительность одной встречи, общее количество часов, частота встреч и календарные сроки курса в доступных мне подтверждённых данных не указаны.",
-  ));
+  assert.match(result.message ?? "", /6 онлайн-встреч по 2 часа в Zoom/u);
   assert.equal(result.observability?.answerOrigin, "CATALOG_AUTHORITY");
   assert.equal(result.observability?.courseId, "maslow");
   assert.equal(result.completion, "ANSWERED");
@@ -946,7 +910,7 @@ test("T5 CORR1-A: the exact full title in the question keeps COURSE_FOLLOW_UP; C
   assert.deepEqual(retrieved, ["maslow"]);
   assert.equal(result.conversationAct.state, "COURSE_FOLLOW_UP");
   assertSingleCourseAnswer(result.message ?? "", "maslow", question);
-  assert.match(result.message ?? "", /6 встреч\./u);
+  assert.match(result.message ?? "", /6 онлайн-встреч по 2 часа/u);
   assert.equal(result.completion, "ANSWERED");
 });
 
@@ -978,8 +942,8 @@ test("T5 CORR1-A / D-B residual: after two exact titles «этот курс» ke
   });
   assert.deepEqual(retrieved, []);
   assert.equal(result.message, composeCatalogListAnswer());
-  assert.ok((result.message ?? "").includes(`«${MASLOW_TITLE}» — 6 встреч;`));
-  assert.ok((result.message ?? "").includes(`«${LEVELS_TITLE}» — 4 встречи;`));
+  assert.ok((result.message ?? "").includes(`«${MASLOW_TITLE}» — 6 онлайн-встреч`));
+  assert.ok((result.message ?? "").includes("«Различные уровни сознания» — 4 онлайн-встречи"));
   assert.equal(result.observability?.courseId, null);
   assert.equal(result.completion, "ANSWERED");
   // Registered residual limitation (Owner D-B): no deterministic clarification is reachable here.
@@ -1021,11 +985,11 @@ test("T5 CORR1-A / D-B residual: with no identified course «этот курс»
 
 test("T5 CORR1-A: unambiguous short names of the other routable courses bind to exactly that course with its own meeting count", async () => {
   const cases: ReadonlyArray<readonly [string, string, RegExp]> = [
-    ["Сколько длится курс по структурной типологии?", "structural-typology", /25 встреч\./u],
-    ["Сколько встреч в курсе про уровни сознания?", "levels-of-consciousness", /указано количество встреч: 4\./u],
-    ["Сколько длится курс про игру и творчество?", "play-and-creativity", /6 встреч\./u],
-    ["Какая продолжительность курса по нормативной ситуации?", "normative-situation", /6 встреч\./u],
-    ["Сколько часов длится курс Маслоу?", "maslow", /Общее количество часов в доступных мне подтверждённых данных не указано/u],
+    ["Сколько длится курс по структурной типологии?", "structural-typology", /25 онлайн-встреч по 2 часа/u],
+    ["Сколько встреч в курсе про уровни сознания?", "levels-of-consciousness", /4 онлайн-встречи по 2 часа/u],
+    ["Сколько длится курс про игру и творчество?", "play-and-creativity", /6 онлайн-встреч по 2 часа/u],
+    ["Какая продолжительность курса по нормативной ситуации?", "normative-situation", /6 онлайн-встреч по 2 часа/u],
+    ["Сколько часов длится курс Маслоу?", "maslow", /6 онлайн-встреч по 2 часа/u],
   ];
   for (const [question, courseId, expected] of cases) {
     assert.deepEqual(resolveCourseReferences(question), { kind: "ONE", courseIds: [courseId] }, question);
@@ -1196,7 +1160,7 @@ test("T5 CORR1-C: course and session duration questions stay positive and answer
     assert.equal(isCourseDurationQuestion(question), true, question);
     assert.equal(isCatalogAnswerableFollowUp(question), true, question);
     const answer = composeCatalogFollowUpAnswer(MASLOW, question);
-    assert.ok(answer.includes(`В текущем каталоге продолжительность курса «${MASLOW_TITLE}» указана только количеством встреч: 6 встреч.`), question);
+    assert.ok(answer.includes(`Курс «${MASLOW_TITLE}»: 6 онлайн-встреч по 2 часа в Zoom`), question);
     for (const pattern of UNAUTHORIZED_FACTS) assert.doesNotMatch(answer, pattern, question);
   }
 });

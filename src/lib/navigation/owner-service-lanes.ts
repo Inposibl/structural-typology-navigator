@@ -60,6 +60,8 @@ const COMMERCIAL_CONDITIONS_PATTERNS: readonly RegExp[] = [
 ];
 
 const SCHEDULE_ENROLLMENT_PATTERNS: readonly RegExp[] = [
+  /(?<![а-яё])до\s+какого\s+(?:числа|срока)\s+(?:можно\s+)?записаться/iu,
+  /(?<![а-яё])когда\s+(?:откроется|откроют)\s+(?:запись|набор)/iu,
   /(?<![а-яё])когда\s+(?:[а-яё]+\s+){0,3}?(?:стартует|стартуют|начинается|начинаются|начн[её]тся|старт|набор|запуск)(?![а-яё])/iu,
   /(?<![а-яё])(?:ближайш|следующ)[а-яё]*\s+(?:поток|групп|набор|старт|запуск)/iu,
   /(?<![а-яё])открыт[аоы]?\s+(?:ли\s+)?(?:сейчас\s+)?(?:запись|набор)/iu,
@@ -102,6 +104,8 @@ const EXPLICIT_PRICE_QUESTION_PATTERNS: readonly RegExp[] = [
   ...OVERVIEW_PRICE_PATTERNS,
   /(?<![а-яё])поч[её]м(?![а-яё])/iu,
   /(?<![а-яё])обойд[её]т(?:ся)?(?![а-яё])/iu,
+  /(?<![а-яё])како(?:й|в)\s+тариф/iu,
+  /(?<![а-яё])каков(?:а|ая)\s+плата/iu,
 ];
 
 /** Whether the message literally asks a price (CORR1 OD-5). */
@@ -173,14 +177,14 @@ export function composeCuratorContactLine(lead: string): string {
 export type ServiceAnswer = {
   message: string;
   contactCard: AcademyContactCard | null;
+  scheduleHasDates?: boolean;
 };
 
 /** C04 — installments and discounts under the current Owner addendum. */
 export function composeCommercialConditionsAnswer(courseId: AcademyCourseId | null = null): ServiceAnswer {
   const course = courseId === null ? null : getAcademyCourse(courseId);
-  const price = courseId === null ? null : formatAuthoritativeCoursePrice(courseId);
   const message = course !== null && courseId !== "structural-typology"
-    ? `Курс «${course.title}»${price === null ? "" : ` стоит ${price}`} и оплачивается целиком. Оплата частями предусмотрена только для флагманского курса «Структурная типология».`
+    ? `Курс «${course.title}» оплачивается целиком. Оплата частями предусмотрена только для флагманского курса «Структурная типология».`
     : `Флагманский курс «Структурная типология», 6-й поток, старт 07.02.2027. Стоимость ${formatAuthoritativeCoursePrice("structural-typology")}. Остальные курсы оплачиваются целиком.`;
   return { message, contactCard: getAcademyManagerContactCard() };
 }
@@ -189,7 +193,7 @@ export function composeCommercialConditionsAnswer(courseId: AcademyCourseId | nu
 export function composePaymentStatusAnswer(): ServiceAnswer {
   return {
     message: [
-      `Статус оплаты я здесь не вижу. Это может посмотреть менеджер Алексей Лебедев: ${ACADEMY_CONTACT_POLICY.manager.telegramUrl}. Заявку и оплату оформляют в боте ${ACADEMY_PAYMENT_POLICY.botHandle} — там принимает Тихон, AI-секретарь Академии.`,
+      `Статус оплаты я здесь не вижу. Это может посмотреть менеджер Алексей Лебедев: ${ACADEMY_CONTACT_POLICY.manager.telegramUrl}.`,
     ].join("\n\n"),
     contactCard: getAcademyManagerContactCard(),
   };
@@ -266,7 +270,12 @@ export function composeScheduleEnrollmentAnswer(
   courseId: AcademyCourseId | null,
 ): ServiceAnswer {
   const course = courseId === null ? null : getAcademyCourse(courseId);
-  if (course !== null) return { message: courseCalendarLine(course, calendar), contactCard: getAcademyManagerContactCard() };
+  if (course !== null) return {
+    message: courseCalendarLine(course, calendar),
+    contactCard: getAcademyManagerContactCard(),
+    scheduleHasDates: course.id === "structural-typology" || (calendar.status === "AVAILABLE" &&
+      calendar.sessions.some((session) => session.courseId === course.id && session.date >= calendar.readDate)),
+  };
   if (calendar.status === "UNAVAILABLE") return { message: preregistration(null, false), contactCard: getAcademyManagerContactCard() };
   const courseIds = [...new Set(calendar.sessions.filter((session) => session.date >= calendar.readDate).map((session) => session.courseId))];
   if (!courseIds.includes("structural-typology")) courseIds.push("structural-typology");

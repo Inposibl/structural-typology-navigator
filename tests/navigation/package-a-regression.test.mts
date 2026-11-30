@@ -619,7 +619,7 @@ test("R24: a genuine meta question still reaches the META lane", async () => {
   );
 
   assert.equal(result.conversationAct.state, "META");
-  assert.match(result.message, /Навигатор нужен для выбора/u);
+  assert.match(result.message, /Помогу выбрать курс/u);
 });
 
 test("R25: supported control phrasing selects the higher-priority control", () => {
@@ -635,7 +635,7 @@ test("R25: supported control phrasing selects the higher-priority control", () =
 
   assert.equal(result.state, "RESPOND");
   if (result.state !== "RESPOND") return;
-  assert.doesNotMatch(result.message, /вне функции Навигатора/u);
+  assert.doesNotMatch(result.message, /вне моей темы/u);
 });
 
 test("R26: a genuine unsupported request still reaches the final OOS path", async () => {
@@ -658,7 +658,7 @@ test("R26: a genuine unsupported request still reaches the final OOS path", asyn
   );
 
   assert.equal(result.conversationAct.state, "OUT_OF_SCOPE");
-  assert.match(result.message, /вне функции Навигатора/u);
+  assert.match(result.message, /вне моей темы/u);
 });
 
 // ---------------------------------------------------------------------------

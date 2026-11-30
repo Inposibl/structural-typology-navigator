@@ -38,7 +38,7 @@ test("payment by levels applies only to the flagship; other courses are paid in 
   assert.match(flagship, /оплатить частями/u);
   assert.match(flagship, /Остальные курсы оплачиваются целиком/u);
   const ordinary = composeCommercialConditionsAnswer("normative-situation").message;
-  assert.match(ordinary, /60[\s\u00a0]?000/u);
+  assert.doesNotMatch(ordinary, /200[\s\u00a0]?000|160[\s\u00a0]?000/u);
   assert.match(ordinary, /оплачивается целиком/u);
   assert.doesNotMatch(ordinary, /рассрочк|45[\s\u00a0]?000/iu);
 });

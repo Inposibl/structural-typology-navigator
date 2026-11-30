@@ -4,6 +4,7 @@ import type {
 } from "../chat-contract.ts";
 import {
   ACADEMY_COURSES,
+  HISTORICAL_COURSE_TITLES,
   getAcademyCourse,
   type AcademyCourse,
 } from "../academy/course-catalog.ts";
@@ -569,8 +570,11 @@ export function composePaymentCourseChangeConfirmationAnswer(
 
 export function composePaymentCourseChangeDeclinedAnswer(
   currentTitle: string,
+  profile?: PackageAProfile,
 ): string {
-  return `Хорошо, остаёмся на курсе «${currentTitle}». Если понадобится ссылка на бота оплаты — напишите.`;
+  return modePick(profile,
+    `Хорошо, остаёмся на курсе «${currentTitle}». Если понадобится ссылка на бота оплаты — напиши.`,
+    `Хорошо, остаёмся на курсе «${currentTitle}». Если понадобится ссылка на бота оплаты — напишите.`);
 }
 
 export function composePaymentCourseIdentityRequiredAnswer(
@@ -628,8 +632,8 @@ export function isCourseReferenceClarificationText(content: string): boolean {
   return COURSE_REFERENCE_CLARIFICATION_TEXTS.has(content);
 }
 
-export function composePaymentUnavailableAnswer(courseTitle: string): string {
-  return `Ссылку на оплату курса «${courseTitle}» сейчас не могу открыть. Напишите, пожалуйста, менеджеру Алексею Лебедеву: https://t.me/LebedevOo — он поможет закончить запись.`;
+export function composePaymentUnavailableAnswer(courseTitle: string, profile?: PackageAProfile): string {
+  return `Ссылку на оплату курса «${courseTitle}» сейчас не могу открыть. ${modePick(profile, "Напиши", "Напишите")}, пожалуйста, менеджеру Алексею Лебедеву: https://t.me/LebedevOo — он поможет закончить запись.`;
 }
 
 /**
@@ -718,16 +722,17 @@ export function composeCurrentMetadataAnswer(
     }
   }
 
-  const unavailableLabels: Record<string, string> = {
-    SCHEDULE: "расписание",
-    COHORT: "текущий поток",
-    ENROLLMENT_WINDOW: "окно набора",
-  };
-  for (const field of intent.fields) {
-    if (field === "PRICE") continue;
-    lines.push(
-      `• ${unavailableLabels[field]}: можно уточнить у менеджера.`,
-    );
+  if (intent.fields.some((field) => field !== "PRICE")) {
+    const courseId = courseIds.length === 1 ? courseIds[0] : null;
+    const course = courseId === null ? null : getAcademyCourse(courseId);
+    const payment = courseId !== null && courseId in ACADEMY_PAYMENT_POLICY.courses
+      ? ACADEMY_PAYMENT_POLICY.courses[courseId as PaymentCourseId]
+      : null;
+    lines.push(course !== null && payment !== null
+      ? `Даты курса «${course.title}» можно уточнить и оставить предварительную запись у Тихона — AI-секретаря Академии: ${payment.paymentUrl}.`
+      : modePick(profile,
+          `Уточни название курса — помогу узнать даты. Предварительную запись принимает Тихон — AI-секретарь Академии: ${ACADEMY_PAYMENT_POLICY.generalUrl}.`,
+          `Уточните название курса — помогу узнать даты. Предварительную запись принимает Тихон — AI-секретарь Академии: ${ACADEMY_PAYMENT_POLICY.generalUrl}.`));
   }
 
   return [
@@ -735,12 +740,12 @@ export function composeCurrentMetadataAnswer(
   ].join("\n");
 }
 
-function courseComparisonBlock(course: AcademyCourse): string {
+function courseComparisonBlock(course: AcademyCourse, profile?: PackageAProfile): string {
   const outcomes = getPublicCourseOutcomes(course);
   if (course.status !== "ROUTABLE") return `«${course.title}»: ${LISTED_COURSE_LIMITATION}.`;
   return [
     `«${course.title}»`,
-    `${formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч")} по 2 часа в Zoom${course.id === "structural-typology" ? ", раз в неделю по воскресеньям" : ""}, записи остаются у вас.`,
+    `${formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч")} по 2 часа в Zoom${course.id === "structural-typology" ? ", раз в неделю по воскресеньям" : ""}, записи остаются ${modePick(profile, "у тебя", "у вас")}.`,
     outcomes.length > 0 ? `Курс помогает ${outcomes.join("; ")}.` : "",
     course.url === null ? "" : `Подробнее: ${course.url}.`,
   ].filter(Boolean).join("\n");
@@ -795,7 +800,9 @@ export function proveCourseOperandIdentity(
 ): CourseOperandAuthority | null {
   const normalized = operand.trim().replace(/\s+/gu, " ");
   if (normalized.length === 0) return null;
-  if (normalized.toLowerCase() === course.title.toLowerCase()) {
+  if ([course.title, HISTORICAL_COURSE_TITLES[course.id]].some(
+    (title) => title !== undefined && normalized.toLowerCase() === title.toLowerCase(),
+  )) {
     return "CATALOG_TITLE";
   }
 
@@ -892,7 +899,7 @@ export function composeCourseComparisonAnswer(
   }
   return [
     "Вот чем отличаются эти курсы:",
-    ...courses.map((course) => courseComparisonBlock(course as AcademyCourse)),
+    ...courses.map((course) => courseComparisonBlock(course as AcademyCourse, profile)),
     ...(intent.courseIds.includes("levels-of-consciousness") && intent.courseIds.includes("structural-typology")
       ? ["«Различные уровни сознания» — короткая первая ступень, а «Структурная типология» — основная и более объёмная программа."]
       : []),

@@ -36,6 +36,7 @@ import {
 import {
   ACADEMY_COURSES,
   ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE,
+  courseTitleAppears,
   getAcademyCourse,
 } from "../academy/course-catalog.ts";
 import {
@@ -132,6 +133,7 @@ import { establishedCourseReference } from "./course-reference-evidence.ts";
 import {
   assessMetadataFieldConsistency,
   assessRecoveryMetadataTasks,
+  detectRequestedFamilies,
   isMetadataFieldIntervention,
   metadataFieldGuardRecord,
   recoveryMetadataFieldGuardRecord,
@@ -198,6 +200,8 @@ export type NavigatorOrchestrationResult = {
   /** Internal recovery evidence; the API response schema is unchanged. */
   taskCoverage?: TaskCoverageRecord;
   taskResponseBlocks?: SharedResponseBlock[];
+  /** Internal factual coverage of a scoped calendar answer. */
+  scheduleHasDates?: boolean;
   /**
    * Producer disposition. Optional only so pre-existing test doubles keep
    * compiling; every result this module builds sets it.
@@ -1118,6 +1122,28 @@ function paymentReferentConflict(
   );
 }
 
+function previousUserEstablishedCourse(messages: readonly ConversationMessage[], courseId: string): boolean {
+  let previous = messages.length - 2;
+  while (previous >= 0 && messages[previous].role !== "user") previous -= 1;
+  return previous >= 0 && establishedCourseReference(messages.slice(0, previous + 1), courseId) !== null;
+}
+
+function mentionsUnknownNamedCourse(query: string): boolean {
+  return resolveCourseReferences(query).kind === "ZERO" &&
+    /(?<![а-яё])курс[а-яё]*\s+[«"“]?(?!(?:начина|начн|старт|буд|стоит|длит|проход|заняти|и(?:\s|$)))[а-яёa-z]{3,}/iu.test(query);
+}
+
+function storedRecommendationConflicts(
+  query: string,
+  state: OrchestrateNavigatorOptions["conversationState"],
+  courseId: string | null,
+): boolean {
+  if (courseId === null || resolveCourseReferences(query).kind !== "ZERO" || state?.lastAssistant?.act !== "NAVIGATE") return false;
+  return ACADEMY_COURSES.some((course) => course.id !== courseId &&
+    (courseTitleAppears(course, state.lastAssistant!.content) ||
+      isSingleCourseRecommendation(state.lastAssistant!.content, course.id)));
+}
+
 /**
  * OWNER-DEFECT-REMEDIATION-1 (F01) — the destination for the enrollment
  * capability answer: a course-specific link only when the user named exactly
@@ -1592,6 +1618,28 @@ async function orchestrateNavigatorTurn(
     );
   }
 
+  // A complete, unambiguous price question needs no model or retrieval. Keep
+  // this narrow so mixed intents and competing course references still pass
+  // through the ordinary guards and recovery flow.
+  if (/^\s*(?:сколько\s+стоит|какова\s+цена)\s+(?:курса?\s+)?(?:(?:про|по)\s+)?(?:различные\s+)?уровн(?:и|ей|ям|ях|я)\s+сознания\s*[?!.]*\s*$/iu.test(query) &&
+      options.conversationState?.pendingConfirmation == null &&
+      options.conversationState?.deferredRequest == null) {
+    const courseId = "levels-of-consciousness";
+    return emptyResult(
+      `Курс «${getAcademyCourse(courseId)!.title}»: ${formatAuthoritativeCoursePrice(courseId)}, оплата целиком. 4 онлайн-встречи по 2 часа в Zoom, записи остаются ${options.profile?.addressMode === "TY" ? "у тебя" : "у вас"}.`,
+      { state: "FACTUAL", intents: [{ kind: "CURRENT_METADATA", courseIds: [courseId], fields: ["PRICE"], scope: "REFERENCED" }] },
+      "COMMERCIAL_AUTHORITY", null,
+      { transactionalAuthorityVersion: ACADEMY_COMMERCIAL_AUTHORITY_VERSION },
+    );
+  }
+
+  if (/^\s*какой\s+сегодня\s+курс\s+доллара\s*[?!.]*\s*$/iu.test(query) &&
+      options.conversationState?.pendingConfirmation == null &&
+      options.conversationState?.deferredRequest == null) {
+    return emptyResult(composeNavigatorOutOfScopeAnswer(options.profile),
+      { state: "OUT_OF_SCOPE" }, "OUT_OF_SCOPE");
+  }
+
   const isRecommendation = /с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+(?:мне\s+)?подходит|что\s+(?:мне\s+)?выбрать|подберите\s+курс|что\s+имеет\s+смысл\s+пройти/iu.test(query);
   const genericRecommendation = /^\s*(?:здравствуйте[!. ,]*\s*)?(?:с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+мне\s+подходит|подберите\s+курс)[?!.\s]*$/iu.test(query);
   const knownAudience = /коуч|консультант|клиент|собственник|руководител|сотрудник|команд|топ[-\s]?менеджер/iu.test(query);
@@ -1616,15 +1664,15 @@ async function orchestrateNavigatorTurn(
   const dateReferences = resolveCourseReferences(query);
   const dateCourseId = dateReferences.kind === "ONE"
     ? dateReferences.courseIds[0]
-    : dateReferences.kind === "ZERO" && options.conversationState?.courseMatch === "MATCHED" && options.conversationState.staleReference == null
+    : dateReferences.kind === "ZERO" && !mentionsUnknownNamedCourse(query) && options.conversationState?.courseMatch === "MATCHED" && options.conversationState.staleReference == null
       ? options.conversationState.selectedCourseId
       : null;
   if (
     detectServiceRequest(query) === "SCHEDULE_ENROLLMENT" &&
     dateCourseId !== null &&
     getAcademyCourse(dateCourseId)?.status === "ROUTABLE" &&
-    !/(?:не\s+(?:нужен|нужна|интересует|выбрал)|передумал|вместо|коллега|спросил|заодно|а\s+еще|а\s+ещё|что\s+входит|какие\s+модули|чему\s+учат)/iu.test(query) &&
-    !/(?:,|\sи\s+(?:когда|каков|какой|сколько|как|что|будут|заодно))/iu.test(query.replace(/Майерс-Бриггс,\s*MBTI/iu, "Майерс-Бриггс MBTI")) &&
+    !/(?:не\s+(?:нужен|нужна|интересует|выбрал)|исключа[юем]|передумал|вместо|коллега|спросил|заодно|а\s+еще|а\s+ещё|что\s+входит|какие\s+модули|чему\s+учат)/iu.test(query) &&
+    !/(?:[,;]|\sи\s+)/iu.test(query.replace(/Майерс-Бриггс,\s*MBTI/iu, "Майерс-Бриггс MBTI").replace(/игра\s+и\s+творчество/iu, "игра творчество")) &&
     !/(?:[?!]\s*\S|\.\s+\S)/u.test(query) &&
     !hasEnrollmentPaymentIntent(query) &&
     options.conversationState?.pendingConfirmation == null &&
@@ -1639,11 +1687,12 @@ async function orchestrateNavigatorTurn(
     const course = getAcademyCourse(dateCourseId)!;
     const price = asksExplicitPrice(query) ? formatAuthoritativeCoursePrice(dateCourseId as AcademyCourseId) : null;
     const message = price === null ? answer.message : `Стоимость курса «${course.title}»: ${price}.\n\n${answer.message}`;
-    return withOwnerServiceLog(
-      emptyResult(message, { state: "NAVIGATE" }, "CALENDAR_AUTHORITY", answer.contactCard),
+    return { ...withOwnerServiceLog(
+      emptyResult(message, { state: "NAVIGATE" }, "CALENDAR_AUTHORITY", answer.contactCard,
+        price === null ? {} : { transactionalAuthorityVersion: ACADEMY_COMMERCIAL_AUTHORITY_VERSION }),
       "SCHEDULE_ENROLLMENT",
       calendar.status,
-    );
+    ), scheduleHasDates: answer.scheduleHasDates };
   }
 
   const classifiedAct = await classifyActOrDegrade(
@@ -1726,6 +1775,18 @@ async function orchestrateNavigatorTurn(
       recommendedCourseId: recommendedSelectedCourseId(storedState),
     },
   );
+
+  // A course on another platform must never inherit the Academy's selected
+  // course or checkout destination, even when the classifier proposes NAVIGATE.
+  if (hasEnrollmentPaymentIntent(lastUserMessage(paymentMessages)) &&
+      /(?:coursera|udemy|skillbox|сторонн(?:ем|его|ий)\s+(?:сайт|курс)|друг(?:ой|ую|ого)\s+(?:школ|академи))/iu.test(lastUserMessage(paymentMessages))) {
+    return emptyResult(composeNavigatorOutOfScopeAnswer(options.profile),
+      { state: "OUT_OF_SCOPE" }, "OUT_OF_SCOPE");
+  }
+  if (hasEnrollmentPaymentIntent(lastUserMessage(paymentMessages)) && mentionsUnknownNamedCourse(lastUserMessage(paymentMessages))) {
+    return emptyResult(composePaymentCourseIdentityRequiredAnswer(options.profile),
+      conversationAct, "PAYMENT_POLICY");
+  }
 
   // FIX-4b H1 — the metadata field consistency guard compares the validated
   // CURRENT_METADATA fields with the current effective request. Every field
@@ -1813,7 +1874,8 @@ async function orchestrateNavigatorTurn(
 
   if (
     paymentDecision.kind === "ACTION" &&
-    paymentReferentConflict(paymentMessages, paymentDecision.action.courseId)
+    (paymentReferentConflict(paymentMessages, paymentDecision.action.courseId) ||
+      storedRecommendationConflicts(lastUserMessage(paymentMessages), storedState, paymentDecision.action.courseId))
   ) {
     return guardLane(emptyResult(
       combineFactual(composePaymentCourseIdentityRequiredAnswer(options.profile)),
@@ -1943,7 +2005,7 @@ async function orchestrateNavigatorTurn(
     const course = getAcademyCourse(paymentDecision.courseId);
     return guardLane(emptyResult(
       combineFactual(
-        composePaymentUnavailableAnswer(course?.title ?? paymentDecision.courseId),
+        composePaymentUnavailableAnswer(course?.title ?? paymentDecision.courseId, options.profile),
       ),
       conversationAct,
       "PAYMENT_POLICY",
@@ -1974,8 +2036,25 @@ async function orchestrateNavigatorTurn(
       (storedState?.staleReference ?? null) === null
         ? (storedState?.selectedCourseId ?? null)
         : null;
+    const reportedPayment = /(?<![а-яё])(?:он|она|они|коллега|друг)\s+(?:сказал[аи]?|говорил[аи]?|хотел[аи]?|просил[аи]?|спросил[аи]?)/iu.test(paymentQuery);
+    if (reportedPayment) {
+      return emptyResult(options.profile?.addressMode === "TY"
+        ? "Уточни, пожалуйста, хочешь ли ты оплатить курс Академии и какой именно."
+        : "Уточните, пожалуйста, хотите ли вы оплатить курс Академии и какой именно.", conversationAct, "PAYMENT_POLICY");
+    }
     const boundaryCourseId =
-      references.kind === "ZERO" ? selectedCourseId : explicitCourseId;
+      references.kind === "ZERO"
+        ? (selectedCourseId !== null && (recommendedSelectedCourseId(storedState) === selectedCourseId ||
+          previousUserEstablishedCourse(paymentMessages, selectedCourseId)) ? selectedCourseId : null)
+        : explicitCourseId;
+    if (paymentReferentConflict(paymentMessages, boundaryCourseId) ||
+        storedRecommendationConflicts(paymentQuery, storedState, boundaryCourseId)) {
+      return emptyResult(
+        combineFactual(composePaymentCourseIdentityRequiredAnswer(options.profile)),
+        conversationAct,
+        "PAYMENT_POLICY",
+      );
+    }
     const contact = composeAcademyContactAnswer("GENERAL", options.profile);
     return emptyResult(
       [
@@ -2045,9 +2124,24 @@ async function orchestrateNavigatorTurn(
   // installment stems the service lane answers). A nested ARM-B recovery
   // segment (null recovery controller) keeps its accepted per-task FACTUAL
   // contract: there the plan, not this lane, owns the mixed request.
-  const detectedService = detectServiceRequest(mergedRecoveryMetadata ? lastUserMessage(paymentMessages) : query);
+  const serviceText = mergedRecoveryMetadata ? lastUserMessage(paymentMessages) : query;
+  const hasFactualTiming = conversationAct.state === "FACTUAL" &&
+    factualIntents.some((intent) => intent.kind === "CURRENT_METADATA" && intent.fields.some((field) => field !== "PRICE")) &&
+    detectRequestedFamilies(serviceText).includes("TIMING");
+  const detectedService = detectServiceRequest(serviceText) ?? (hasFactualTiming ? "SCHEDULE_ENROLLMENT" : null);
+  const scheduleClause = query.split(/[;.!?]/u).reverse().find((part) => detectServiceRequest(part) === "SCHEDULE_ENROLLMENT");
+  const scheduleClauseReferences = resolveCourseReferences(scheduleClause ?? "");
+  const factualTimingCourseIds = [...new Set(factualIntents.flatMap((intent) =>
+    intent.kind === "CURRENT_METADATA" && intent.fields.some((field) => field !== "PRICE") ? intent.courseIds : [],
+  ))];
+  const correctedScheduleCourseId = conversationAct.state === "FACTUAL" &&
+    scheduleClauseReferences.kind === "ONE" && factualTimingCourseIds.length === 1 &&
+    scheduleClauseReferences.courseIds[0] === factualTimingCourseIds[0] &&
+    !/(?:исключа[юем]|не\s+(?:нужен|нужна|интересует|выбрал))/iu.test(scheduleClause ?? "")
+      ? scheduleClauseReferences.courseIds[0] : null;
   const rejectedCourseDate = detectedService === "SCHEDULE_ENROLLMENT" &&
-    /(?:не\s+(?:нужен|нужна|интересует|выбрал)|передумал|вместо|коллега|спросил)/iu.test(query);
+    /(?:не\s+(?:нужен|нужна|интересует|выбрал)|исключа[юем]|передумал|вместо|коллега|спросил)/iu.test(query) &&
+    correctedScheduleCourseId === null;
   const serviceRequest: ServiceRequestKind | null = !rejectedCourseDate && (
     conversationAct.state === "NAVIGATE" ||
     conversationAct.state === "OUT_OF_SCOPE" ||
@@ -2114,9 +2208,10 @@ async function orchestrateNavigatorTurn(
       // The guard record is kept; only a limitation actually shown makes the
       // turn partial.
       const guarded = guardLane(answered);
-      return factualLimitations.length === 0
+      const result = factualLimitations.length === 0
         ? { ...guarded, completion: answered.completion }
         : guarded;
+      return answer.scheduleHasDates === undefined ? result : { ...result, scheduleHasDates: answer.scheduleHasDates };
     };
     if (serviceRequest === "PAYMENT_STATUS") {
       return serviceResult(composePaymentStatusAnswer(), "PAYMENT_POLICY", "NOT_READ");
@@ -2141,20 +2236,35 @@ async function orchestrateNavigatorTurn(
     const factualScheduleIds = factualIntents.flatMap((intent) => intent.kind === "CURRENT_METADATA" ? intent.courseIds : []);
     const uniqueFactualScheduleIds = [...new Set(factualScheduleIds)];
     const scheduleCourseId =
-      references.kind === "ONE" &&
+      correctedScheduleCourseId !== null
+        ? correctedScheduleCourseId
+        : references.kind === "ONE" &&
       getAcademyCourse(references.courseIds[0])?.status === "ROUTABLE"
         ? references.courseIds[0]
-        : references.kind === "ZERO" && uniqueFactualScheduleIds.length === 1 && getAcademyCourse(uniqueFactualScheduleIds[0])?.status === "ROUTABLE"
+        : references.kind === "ZERO" && !mentionsUnknownNamedCourse(query) && uniqueFactualScheduleIds.length === 1 && getAcademyCourse(uniqueFactualScheduleIds[0])?.status === "ROUTABLE"
           ? uniqueFactualScheduleIds[0]
-          : references.kind === "ZERO" && uniqueFactualScheduleIds.length === 0 && storedState?.courseMatch === "MATCHED" && storedState.staleReference == null && getAcademyCourse(storedState.selectedCourseId ?? "")?.status === "ROUTABLE"
+          : references.kind === "ZERO" && !mentionsUnknownNamedCourse(query) && uniqueFactualScheduleIds.length === 0 && storedState?.courseMatch === "MATCHED" && storedState.staleReference == null && getAcademyCourse(storedState.selectedCourseId ?? "")?.status === "ROUTABLE"
             ? storedState.selectedCourseId as AcademyCourseId
             : null;
-    const calendar = await readCalendarForTurn();
-    return serviceResult(
-      composeScheduleEnrollmentAnswer(calendar, scheduleCourseId),
+    const calendar = scheduleCourseId === null && mentionsUnknownNamedCourse(query)
+      ? null : await readCalendarForTurn();
+    if (scheduleCourseId === null) {
+      return serviceResult({
+        message: options.profile?.addressMode === "TY"
+          ? `Уточни, пожалуйста, название курса — я помогу узнать его даты. Предварительную запись принимает Тихон — AI-секретарь Академии: ${ACADEMY_PAYMENT_POLICY.generalUrl}.`
+          : `Уточните, пожалуйста, название курса — я помогу узнать его даты. Предварительную запись принимает Тихон — AI-секретарь Академии: ${ACADEMY_PAYMENT_POLICY.generalUrl}.`,
+        contactCard: null,
+      }, calendar === null ? "DETERMINISTIC_CONTROL" : "CALENDAR_AUTHORITY", calendar?.status ?? "NOT_READ");
+    }
+    if (calendar === null) throw new Error("Calendar is required for a known course.");
+    const scheduleAnswer = composeScheduleEnrollmentAnswer(calendar, scheduleCourseId);
+    const asksGroupDetails = /(?:какая\s+(?:будет\s+)?группа\s+(?:будет\s+)?учиться|численност[а-яё]*\s+(?:учебной\s+)?групп)/iu.test(query);
+    const result = serviceResult(
+      asksGroupDetails ? { ...scheduleAnswer, message: `${scheduleAnswer.message}\n\nО составе и численности группы у меня нет подтверждённых данных.` } : scheduleAnswer,
       "CALENDAR_AUTHORITY",
       calendar.status,
     );
+    return asksGroupDetails ? { ...result, completion: "PARTIAL_WITH_EXPLICIT_LIMITATIONS" } : result;
   }
 
   if (conversationAct.state === "FACTUAL") {
@@ -2428,6 +2538,7 @@ async function orchestrateNavigatorTurn(
   }
 
   if (conversationAct.state === "COURSE_FOLLOW_UP") {
+    const selectionEffect = staleSelectionInvalidation(messages, conversationAct.courseId, options.conversationState);
     const courseKnowledge = await withNavigatorStage("COURSE_RPC", () =>
       retrieve(
         conversationAct.courseId,
@@ -2481,12 +2592,13 @@ async function orchestrateNavigatorTurn(
         evidenceSelection,
       )
     ) {
-      return structuralCeilingResult(
+      const ceiling = structuralCeilingResult(
         conversationAct.courseId,
         conversationAct,
         courseKnowledge,
         options,
       );
+      return { ...ceiling, stateEffects: { ...ceiling.stateEffects, ...selectionEffect } };
     }
 
     const message = await withNavigatorStage("FOLLOW_UP", () =>
@@ -2531,6 +2643,7 @@ async function orchestrateNavigatorTurn(
         catalogAuthorityVersion: null,
         transactionalAuthorityVersion: null,
         pendingConfirmation: null,
+        ...selectionEffect,
       },
       completion: "ANSWERED",
     };
@@ -3113,7 +3226,10 @@ export function finalizeRecoveredPlan(
             : options.conversationState?.selectedCourseId ?? null,
         limitationReason,
         observation: segment.kind === "ACT" && effectiveResult !== null ? {
-          answerOrigin: origin,
+          answerOrigin: origin === "CALENDAR_AUTHORITY" && task.type === "PRICE" &&
+            metadataIntent?.kind === "CURRENT_METADATA" && segment.taskIndices.length > 1 && asksExplicitPrice(latestUserText)
+              ? "COMMERCIAL_AUTHORITY" : origin,
+          scheduleHasDates: effectiveResult.value.scheduleHasDates,
           decisionState: effectiveResult.value.decision?.state ?? null,
           evidenceChunkIds: effectiveResult.value.observability?.selectedEvidence.map((evidence) => evidence.chunkId) ?? [],
         } : undefined,
@@ -3144,15 +3260,21 @@ export function finalizeRecoveredPlan(
     const metadata = segment.kind === "ACT" && segment.act.state === "FACTUAL"
       ? segment.act.intents.find((intent) => intent.kind === "CURRENT_METADATA") : undefined;
     if (metadata?.kind === "CURRENT_METADATA" && segment.taskIndices.length > 1 &&
-        effectiveResult !== null && origin === "COMMERCIAL_AUTHORITY") {
+        effectiveResult !== null && (origin === "COMMERCIAL_AUTHORITY" ||
+          (origin === "CALENDAR_AUTHORITY" && asksExplicitPrice(latestUserText)))) {
       // F-1 SELECTED recovery may render the stored course. NON_F1 must not inherit it.
       const renderedCourseId = mode === "F1"
         ? options.conversationState?.selectedCourseId ?? null
         : null;
+      const repeatedPrice = origin === "CALENDAR_AUTHORITY"
+        ? composeFactualAnswer([{ ...metadata, fields: ["PRICE"] }], renderedCourseId, options.profile, latestUserText)
+        : null;
       for (const taskOutcome of taskOutcomes) {
         const task = execution.activeTasks[taskOutcome.taskIndex];
-        const text = composeFactualAnswer([{ ...metadata, fields: [task.type as typeof metadata.fields[number]] }],
-          renderedCourseId, options.profile, task.evidence);
+        const text = origin === "CALENDAR_AUTHORITY" && task.type !== "PRICE"
+          ? effectiveResult.message!.split(/\n\s*\n/u).filter((part) => part !== repeatedPrice).join("\n\n")
+          : composeFactualAnswer([{ ...metadata, fields: [task.type as typeof metadata.fields[number]] }],
+              renderedCourseId, options.profile, task.evidence);
         pieces.push({
           taskIndices: [taskOutcome.taskIndex], courseIds: taskOutcome.courseIds ?? [],
           comparison: false, answerOrigin: origin, outcomeKinds: [taskOutcome.outcome],

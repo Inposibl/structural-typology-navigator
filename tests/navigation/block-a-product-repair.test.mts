@@ -616,7 +616,7 @@ test("T13: the listed-unroutable course is never matched or made payable", async
     { orchestrate: scriptedOrchestration([{ state: "OUT_OF_SCOPE" }]) },
   );
 
-  assert.doesNotMatch(response.message, /t\.me/u);
+  assert.doesNotMatch(response.message, /AST_payment_course_bot/u);
   assert.equal(response.conversationState.selectedCourseId, null);
   assert.notEqual(response.conversationState.courseMatch, "MATCHED");
 });
@@ -906,7 +906,7 @@ test("T21: A-0006 first turn — a corroborated comparison answers FACTUAL and s
   );
 
   assert.equal(response.conversationState.lastAssistant?.act, "FACTUAL");
-  assert.match(response.message, /Нейтральное сравнение/u);
+  assert.match(response.message, /Вот чем отличаются эти курсы/u);
   assert.doesNotMatch(response.message, /t\.me/u);
   assert.equal(response.conversationState.courseMatch, "AMBIGUOUS");
   assert.equal(response.conversationState.selectedCourseId, null);
@@ -2135,7 +2135,7 @@ test("T37: the listed-unroutable identity may be a referent but is never bound o
     { orchestrate: scriptedOrchestration([{ state: "OUT_OF_SCOPE" }]) },
   );
 
-  assert.doesNotMatch(payAttempt.message, /t\.me/u);
+  assert.doesNotMatch(payAttempt.message, /AST_payment_course_bot/u);
   assert.equal(payAttempt.conversationState.selectedCourseId, null);
   assert.notEqual(payAttempt.conversationState.courseMatch, "MATCHED");
   assert.deepEqual(payAttempt.conversationState.courseReferents ?? [], [

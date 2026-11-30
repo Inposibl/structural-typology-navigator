@@ -56,9 +56,9 @@ const VY: ConversationProfile = { displayName: null, addressMode: "VY", nameDecl
 const LEVELS = "levels-of-consciousness";
 const MASLOW_PRICE_Q = "Сколько стоит курс Маслоу?";
 const PAY_THIS = "Хочу оплатить этот курс.";
-const MASLOW_TITLE = "Иерархия потребностей А. Маслоу: новая парадигма";
-const LEVELS_TITLE = "Иерархия уровней сознания";
-const MASLOW_PRICE_LINE = `«${MASLOW_TITLE}»: последняя подтверждённая цена по данным на 26 октября 2026 года — 60 000 ₽.`;
+const MASLOW_TITLE = "Пирамида потребностей Маслоу";
+const LEVELS_TITLE = "Различные уровни сознания";
+const MASLOW_PRICE_LINE = `«${MASLOW_TITLE}»: 60 000 ₽.`;
 const literal = (text: string): RegExp => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u");
 const IDENTITY_REQUIRED = composePaymentCourseIdentityRequiredAnswer(VY);
 const ANY_BOT = /AST_payment_course_bot/u;
@@ -174,7 +174,7 @@ function assertGuarded(turn: TurnRecord, label: string): void {
   assert.equal(turn.status, 200, label);
   assert.equal(turn.result.observability?.answerOrigin, "PAYMENT_POLICY", label);
   assert.equal(turn.message, IDENTITY_REQUIRED, label);
-  assert.doesNotMatch(turn.message, ANY_BOT, label);
+  assert.doesNotMatch(turn.message, COURSE_BOT, label);
   assert.ok(!turn.message.includes(LEVELS_TITLE), label);
   assert.ok(!turn.message.includes(MASLOW_TITLE), label);
   assert.equal(turn.result.stateEffects.courseBinding, undefined, label);
@@ -334,7 +334,7 @@ test("GUARD-1 C: an explicitly named payment target keeps the unchanged qualifie
 
 /* ================================================== D — unqualified payment */
 
-test("GUARD-1 D: unqualified payment requests keep the OD-2 limitation, dated price and Academy contact, no bot", async () => {
+test("GUARD-1 D: unqualified payment requests keep the payment limitation and never link to another course", async () => {
   for (const text of [
     "Давай хочу оплатить курс Маслоу",
     "Запишите меня на курс Маслоу и проведите оплату прямо сейчас.",
@@ -342,11 +342,9 @@ test("GUARD-1 D: unqualified payment requests keep the OD-2 limitation, dated pr
     const [turn] = await apiSequence([{ user: text, propose: NAV }]);
     assert.equal(turn.result.conversationAct.state, "NAVIGATE", text);
     assert.equal(turn.result.observability?.answerOrigin, "PAYMENT_POLICY", text);
-    assert.match(turn.message, /Записать вас на курс или провести оплату сам я не могу/u, text);
-    assert.match(turn.message, /никакая запись или оплата сейчас не оформлена/u, text);
-    assert.match(turn.message, literal(MASLOW_PRICE_LINE), text);
-    assert.match(turn.message, /https:\/\/t\.me\/AST_rulang/u, text);
-    assert.doesNotMatch(turn.message, ANY_BOT, text);
+    assert.match(turn.message, /Оплату в этом чате принять нельзя/u, text);
+    assert.match(turn.message, /60[\s\u00a0]000\s?₽/u, text);
+    assert.doesNotMatch(turn.message, /start=(?:levels_of_consciousness|structural_typology|play_and_creativity)/u, text);
     assert.equal(turn.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION, text);
     assertNoTransactionState(turn, text);
   }
