@@ -86,6 +86,7 @@ import {
   type PaymentCourseId,
 } from "../academy/payment-policy.ts";
 import { ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION } from "../academy/commercial-policy-addendum.ts";
+import { formatAuthoritativeCoursePrice } from "./commercial-price-response.ts";
 import {
   readAcademyCalendar,
   type CalendarReadDependency,
@@ -1591,6 +1592,59 @@ async function orchestrateNavigatorTurn(
     );
   }
 
+  const isRecommendation = /с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+(?:мне\s+)?подходит|подберите\s+курс|что\s+имеет\s+смысл\s+пройти/iu.test(query);
+  const genericRecommendation = /^\s*(?:здравствуйте[!. ,]*\s*)?(?:с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+мне\s+подходит|подберите\s+курс)[?!.\s]*$/iu.test(query);
+  const knownAudience = /коуч|консультант|клиент|собственник|руководител|сотрудник|команд|топ[-\s]?менеджер/iu.test(query);
+  if (isRecommendation && (genericRecommendation || knownAudience) && resolveCourseReferences(query).kind === "ZERO" && !hasEnrollmentPaymentIntent(query) && options.conversationState?.pendingConfirmation == null && options.conversationState?.deferredRequest == null) {
+    const compact = /мало\s+времени|времени\s+(?:очень\s+)?мало|ограничен[а-яё]*\s+времен/iu.test(query);
+    const flagship = !compact && /коуч|консультант|клиент|собственник|руководител|сотрудник|команд/iu.test(query);
+    const courseId = flagship ? "structural-typology" : "levels-of-consciousness";
+    const course = getAcademyCourse(courseId)!;
+    const recommendation = `Вам подойдёт курс «${course.title}» — ${course.url}.`;
+    const message = flagship
+      ? `${recommendation} Он помогает глубже разобраться в структуре личности и применять типологию в работе с людьми и командами. Начать знакомство можно и с короткого курса «Различные уровни сознания».`
+      : `${recommendation} Это хорошая первая ступень: 4 онлайн-встречи по 2 часа в Zoom, 45 000 ₽, записи остаются у вас. Следующий уровень — флагманский курс «Структурная типология».`;
+    return emptyResult(message, { state: "NAVIGATE" }, "CATALOG_AUTHORITY", null, {
+      catalogAuthorityVersion: ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE,
+      courseBinding: { kind: "MATCHED", courseId },
+    });
+  }
+
+  // A named course's date question must reach the live calendar regardless of
+  // how the language model classifies it. Mixed payment and price requests
+  // retain payment handling below, while an explicit price can be answered too.
+  const dateReferences = resolveCourseReferences(query);
+  const dateCourseId = dateReferences.kind === "ONE"
+    ? dateReferences.courseIds[0]
+    : dateReferences.kind === "ZERO" && options.conversationState?.courseMatch === "MATCHED" && options.conversationState.staleReference == null
+      ? options.conversationState.selectedCourseId
+      : null;
+  if (
+    detectServiceRequest(query) === "SCHEDULE_ENROLLMENT" &&
+    dateCourseId !== null &&
+    getAcademyCourse(dateCourseId)?.status === "ROUTABLE" &&
+    !/(?:не\s+(?:нужен|нужна|интересует|выбрал)|передумал|вместо|коллега|спросил|заодно|а\s+еще|а\s+ещё|что\s+входит|какие\s+модули|чему\s+учат)/iu.test(query) &&
+    !/(?:[?!]\s*\S|\.\s+\S)/u.test(query) &&
+    !hasEnrollmentPaymentIntent(query) &&
+    options.conversationState?.pendingConfirmation == null &&
+    options.conversationState?.deferredRequest == null
+  ) {
+    const calendar = await (options.dependencies?.readCalendar ?? readAcademyCalendar)({
+      fetch: options.fetch,
+      signal: options.signal,
+      now: options.dependencies?.now,
+    });
+    const answer = composeScheduleEnrollmentAnswer(calendar, dateCourseId as AcademyCourseId);
+    const course = getAcademyCourse(dateCourseId)!;
+    const price = asksExplicitPrice(query) ? formatAuthoritativeCoursePrice(dateCourseId as AcademyCourseId) : null;
+    const message = price === null ? answer.message : `Стоимость курса «${course.title}»: ${price}.\n\n${answer.message}`;
+    return withOwnerServiceLog(
+      emptyResult(message, { state: "NAVIGATE" }, "CALENDAR_AUTHORITY", answer.contactCard),
+      "SCHEDULE_ENROLLMENT",
+      calendar.status,
+    );
+  }
+
   const classifiedAct = await classifyActOrDegrade(
     messages,
     classifyAct,
@@ -1987,12 +2041,16 @@ async function orchestrateNavigatorTurn(
   // installment stems the service lane answers). A nested ARM-B recovery
   // segment (null recovery controller) keeps its accepted per-task FACTUAL
   // contract: there the plan, not this lane, owns the mixed request.
-  const serviceRequest: ServiceRequestKind | null =
+  const detectedService = detectServiceRequest(query);
+  const rejectedCourseDate = detectedService === "SCHEDULE_ENROLLMENT" &&
+    /(?:не\s+(?:нужен|нужна|интересует|выбрал)|передумал|вместо|коллега|спросил)/iu.test(query);
+  const serviceRequest: ServiceRequestKind | null = !rejectedCourseDate && (
     conversationAct.state === "NAVIGATE" ||
     conversationAct.state === "OUT_OF_SCOPE" ||
     conversationAct.state === "META" ||
-    (conversationAct.state === "FACTUAL" && recovery !== null)
-      ? detectServiceRequest(query)
+    (conversationAct.state === "FACTUAL" && (recovery !== null || detectedService === "SCHEDULE_ENROLLMENT"))
+  )
+      ? detectedService
       : null;
   if (serviceRequest !== null) {
     const serviceAct: ConversationActDecision = { state: "NAVIGATE" };
@@ -2067,16 +2125,21 @@ async function orchestrateNavigatorTurn(
       );
     }
     if (serviceRequest === "COMMERCIAL_CONDITIONS") {
-      return serviceResult(composeCommercialConditionsAnswer(), "COMMERCIAL_AUTHORITY", "NOT_READ", {
+      const conditionReferences = resolveCourseReferences(query);
+      return serviceResult(composeCommercialConditionsAnswer(conditionReferences.kind === "ONE" ? conditionReferences.courseIds[0] : null), "COMMERCIAL_AUTHORITY", "NOT_READ", {
         transactionalAuthorityVersion: ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION,
       });
     }
     const references = resolveCourseReferences(query);
+    const factualScheduleIds = factualIntents.flatMap((intent) => intent.kind === "CURRENT_METADATA" ? intent.courseIds : []);
+    const uniqueFactualScheduleIds = [...new Set(factualScheduleIds)];
     const scheduleCourseId =
       references.kind === "ONE" &&
       getAcademyCourse(references.courseIds[0])?.status === "ROUTABLE"
         ? references.courseIds[0]
-        : null;
+        : references.kind === "ZERO" && uniqueFactualScheduleIds.length === 1 && getAcademyCourse(uniqueFactualScheduleIds[0])?.status === "ROUTABLE"
+          ? uniqueFactualScheduleIds[0]
+          : null;
     const calendar = await readCalendarForTurn();
     return serviceResult(
       composeScheduleEnrollmentAnswer(calendar, scheduleCourseId),

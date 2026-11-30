@@ -1,5 +1,6 @@
 import type { ConversationMessage } from "../chat-contract.ts";
 import {
+  courseTitleAppears,
   getAcademyCourse,
   getRoutingCourseSummaries,
   isRecommendableCourseId,
@@ -135,7 +136,7 @@ function courseWasActuallyInConversation(
 
   return messages.some(
     (message) =>
-      message.content.includes(course.title) ||
+      courseTitleAppears(course, message.content) ||
       (course.url !== null && message.content.includes(course.url)),
   );
 }

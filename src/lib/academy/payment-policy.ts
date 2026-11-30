@@ -5,7 +5,8 @@ import type {
 import type {
   ConversationActDecision,
 } from "../navigation/conversation-act-router.ts";
-import { ACADEMY_COURSES } from "./course-catalog.ts";
+import { ACADEMY_COURSES, HISTORICAL_COURSE_TITLES } from "./course-catalog.ts";
+import { getAuthoritativeCoursePrice } from "./commercial-authority.ts";
 import {
   isAcademyCourseId,
   resolveCourseReferences,
@@ -24,12 +25,12 @@ export const ACADEMY_PAYMENT_POLICY = {
     "levels-of-consciousness": {
       paymentUrl:
         "https://t.me/AST_payment_course_bot?start=levels_of_consciousness",
-      title: "Иерархия уровней сознания",
+      title: "Различные уровни сознания",
     },
     maslow: {
       paymentUrl:
         "https://t.me/AST_payment_course_bot?start=maslow",
-      title: "Иерархия потребностей А. Маслоу",
+      title: "Пирамида потребностей Маслоу",
     },
     "normative-situation": {
       paymentUrl:
@@ -216,8 +217,8 @@ function matchNamedCourseObject(normalized: string): AcademyCourseId | null {
   for (const course of ACADEMY_COURSES) {
     if (
       (withoutDeterminer === course.id ||
-        withoutDeterminer ===
-          normalizeForPaymentQualification(course.title)) &&
+        withoutDeterminer === normalizeForPaymentQualification(course.title) ||
+        (HISTORICAL_COURSE_TITLES[course.id] !== undefined && withoutDeterminer === normalizeForPaymentQualification(HISTORICAL_COURSE_TITLES[course.id]))) &&
       isAcademyCourseId(course.id)
     ) {
       return course.id;
@@ -248,6 +249,7 @@ const FRESH_SECONDARY_CLAUSES = [
 const FRESH_OBJECT_SURFACES = [...new Set([
   ...FRESH_NAMED_ALIASES.map(({ alias }) => alias),
   ...ACADEMY_COURSES.flatMap((course) => [course.id, normalizeForPaymentQualification(course.title)]),
+  ...Object.values(HISTORICAL_COURSE_TITLES).map(normalizeForPaymentQualification),
 ])].sort((a, b) => b.length - a.length).map((surface) =>
   surface.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/ /gu, "\\s+"),
 ).join("|");
@@ -665,10 +667,15 @@ export function composeEnrollmentPaymentAnswer(
   action: EnrollmentPaymentAction,
   profile?: ConversationProfile,
 ): string {
+  const price = action.courseId === null ? null : getAuthoritativeCoursePrice(action.courseId);
   return [
+    "Оформить участие и оплату в этом чате нельзя — запись здесь не создаётся.",
+    price?.status === "SUPPORTED" && action.courseId !== "structural-typology"
+      ? `Стоимость курса — ${new Intl.NumberFormat("ru-RU").format(price.value)} ₽, оплата целиком.`
+      : "",
     enrollmentOpeningSentence(action, profile?.addressMode ?? null),
     action.courseId
       ? "Он за 1 минуту оформит заявку и пришлёт реквизиты или счёт для бухгалтерии."
       : "Там можно выбрать программу из каталога Академии.",
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 }

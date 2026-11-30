@@ -16,10 +16,23 @@ export type AcademyCourse = {
 
 export const ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE = "2026-09-18";
 
+/** Earlier public names remain valid references in ongoing conversations. */
+export const HISTORICAL_COURSE_TITLES: Readonly<Record<string, string>> = {
+  "levels-of-consciousness": "Иерархия уровней сознания",
+  maslow: "Иерархия потребностей А. Маслоу: новая парадигма",
+  "play-and-creativity": "Игра и творчество в жизни взрослых людей",
+  "structural-typology": "Структурная типология личности с использованием типологии Майерс-Бриггс",
+};
+
+export function courseTitleAppears(course: AcademyCourse, text: string): boolean {
+  const historical = HISTORICAL_COURSE_TITLES[course.id];
+  return text.includes(course.title) || (historical !== undefined && text.includes(historical));
+}
+
 export const ACADEMY_COURSES: readonly AcademyCourse[] = [
   {
     id: "levels-of-consciousness",
-    title: "Иерархия уровней сознания",
+    title: "Различные уровни сознания",
     status: "ROUTABLE",
     url: "https://structural-typology.academy/courses/levels-of-consciousness",
     meetings: 4,
@@ -46,7 +59,7 @@ export const ACADEMY_COURSES: readonly AcademyCourse[] = [
   },
   {
     id: "maslow",
-    title: "Иерархия потребностей А. Маслоу: новая парадигма",
+    title: "Пирамида потребностей Маслоу",
     status: "ROUTABLE",
     url: "https://structural-typology.academy/courses/maslow",
     meetings: 6,
@@ -75,7 +88,7 @@ export const ACADEMY_COURSES: readonly AcademyCourse[] = [
   },
   {
     id: "play-and-creativity",
-    title: "Игра и творчество в жизни взрослых людей",
+    title: "Игра и творчество",
     status: "ROUTABLE",
     url: "https://structural-typology.academy/courses/play-and-creativity",
     meetings: 6,
@@ -147,7 +160,7 @@ export const ACADEMY_COURSES: readonly AcademyCourse[] = [
   },
   {
     id: "structural-typology",
-    title: "Структурная типология личности с использованием типологии Майерс-Бриггс",
+    title: "Структурная типология личности (на основе типологии Майерс-Бриггс, MBTI)",
     status: "ROUTABLE",
     url: "https://structural-typology.academy/courses/structural-typology",
     meetings: 25,

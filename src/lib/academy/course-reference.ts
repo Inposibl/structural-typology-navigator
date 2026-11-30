@@ -30,6 +30,7 @@ const COURSE_ALIASES: ReadonlyArray<{
     courseId: "structural-typology",
     patterns: [
       /структурн[а-яё]*\s+типолог/iu,
+      /(?<![а-яё])флагман[а-яё]*/iu,
       /типолог[а-яё]*\s+личност/iu,
       /майерс[а-яё-]*\s+бриггс/iu,
       /(?<![a-z])structural[-\s]+typolog/iu,

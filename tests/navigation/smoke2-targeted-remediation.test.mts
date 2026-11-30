@@ -2699,17 +2699,22 @@ function assertAttributedPrice(
   amount: RegExp,
   label: string,
 ): void {
+  const publicTitle = (value: string) => ({
+    "Иерархия уровней сознания": "Различные уровни сознания",
+    "Иерархия потребностей А. Маслоу: новая парадигма": "Пирамида потребностей Маслоу",
+    "Игра и творчество в жизни взрослых людей": "Игра и творчество",
+    "Структурная типология личности с использованием типологии Майерс-Бриггс": "Структурная типология личности (на основе типологии Майерс-Бриггс, MBTI)",
+  } as Record<string, string>)[value] ?? value;
   assert.match(message, amount, label);
-  assert.equal(message.split(title).length - 1, 1, label);
-  assert.match(message, /26 октября 2026 года/u, label);
-  assert.equal(message.split("Коммерческие сведения ограничены").length - 1, 1, label);
+  assert.equal(message.split(publicTitle(title)).length - 1, 1, label);
+  assert.doesNotMatch(message, /26 октября 2026 года|Коммерческие сведения ограничены/u, label);
   assert.doesNotMatch(message, COURSE_NAME_CLARIFICATION, label);
   assert.doesNotMatch(message, PAYMENT_MARKERS, label);
   assert.doesNotMatch(message, /200[\s\u00a0]?000/u, label);
   assert.doesNotMatch(message, /45[\s\u00a0]?000/u, label);
   for (const other of F1_OTHER_TITLES) {
     if (other === title) continue;
-    assert.equal(message.includes(other), false, `${label}: ${other}`);
+    assert.equal(message.includes(publicTitle(other)), false, `${label}: ${other}`);
   }
 }
 

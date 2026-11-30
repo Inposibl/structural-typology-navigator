@@ -1,5 +1,7 @@
 import type { ConversationMessage } from "../chat-contract.ts";
 import {
+  courseTitleAppears,
+  HISTORICAL_COURSE_TITLES,
   getAcademyCourse,
   getRoutingCourseSummaries,
 } from "../academy/course-catalog.ts";
@@ -156,7 +158,7 @@ export function courseLiteralIn(
   return messages.some(
     (message) =>
       typeof message.content === "string" &&
-      (message.content.includes(course.title) ||
+      (courseTitleAppears(course, message.content) ||
         (course.url !== null && message.content.includes(course.url))),
   );
 }
@@ -292,7 +294,7 @@ export function validateTaskPlan(
     if (!accounted.has(id)) problems.push("UNACCOUNTED_COURSE_MENTION");
   }
   const catalogTitles = new Set(
-    getRoutingCourseSummaries().map((course) => course.title),
+    [...getRoutingCourseSummaries().map((course) => course.title), ...Object.values(HISTORICAL_COURSE_TITLES)],
   );
   const surfaces = mentions
     .filter((mention) => typeof mention?.surface === "string")

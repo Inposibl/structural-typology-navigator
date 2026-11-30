@@ -697,10 +697,5 @@ export function composeAcademyContactAnswer(
 export function composeCourseFactualCeilingAnswer(
   courseTitle: string,
 ): string {
-  return [
-    `В доступных мне подтверждённых материалах курса «${courseTitle}» нет достаточного основания, чтобы надёжно ответить на этот вопрос. Я не буду заполнять пробел общими знаниями или предположениями.`,
-    `Быстро уточнить это можно в чате Академии в Telegram: ${ACADEMY_CONTACT_POLICY.fastTelegramUrl} (${ACADEMY_CONTACT_POLICY.fastTelegramHandle}).`,
-    `Для живого разговора доступен менеджер Академии Алексей Лебедев — ${ACADEMY_CONTACT_POLICY.manager.availability}. Telegram: ${ACADEMY_CONTACT_POLICY.manager.telegramUrl}; телефон: ${ACADEMY_CONTACT_POLICY.manager.phoneLabel}.`,
-    `Стандартная форма связи: ${ACADEMY_CONTACT_POLICY.contactsPage}. Это самый медленный способ получить ответ.`,
-  ].join("\n\n");
+  return `В материалах курса «${courseTitle}», на которые я опираюсь, этого нет — и я не буду додумывать. Могу ответить про программу, сроки, оплату или помочь с записью.`;
 }
