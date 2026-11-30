@@ -9,6 +9,17 @@ import { composePaymentCourseChangeDeclinedAnswer } from '../../src/lib/navigati
 const unavailable = { status: 'UNAVAILABLE', reason: 'NETWORK' } as const;
 const empty = { status: 'AVAILABLE', sourceUrl: 'https://structural-typology.academy/calendar', readDate: '2026-11-30', pageLastModified: null, sessions: [], ignoredItemCount: 0 } as const;
 
+test('the input is disabled in server-rendered markup until the client is ready', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { MessageComposer } = await import('../../src/components/chat/message-composer.tsx');
+  const markup = renderToStaticMarkup(React.createElement(MessageComposer, {
+    value: '', isPending: false, addressMode: 'VY', onChange: () => {}, onSubmit: () => {},
+  }));
+  assert.match(markup, /<textarea[^>]*disabled/u);
+  assert.match(markup, /<button[^>]*disabled/u);
+});
+
 test('historical exact course names remain valid identity operands', () => {
   const course = getAcademyCourse('levels-of-consciousness');
   assert.ok(course);

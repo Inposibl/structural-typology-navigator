@@ -1,4 +1,4 @@
-import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
 
 import {
   MAX_CHAT_MESSAGE_LENGTH,
@@ -14,6 +14,10 @@ type MessageComposerProps = {
   onSubmit: () => void;
 };
 
+const subscribeToHydration = () => () => {};
+const clientReady = () => true;
+const serverNotReady = () => false;
+
 export function MessageComposer({
   value,
   isPending,
@@ -22,6 +26,7 @@ export function MessageComposer({
   onSubmit,
 }: MessageComposerProps) {
   const isEmpty = value.trim().length === 0;
+  const isReady = useSyncExternalStore(subscribeToHydration, clientReady, serverNotReady);
   const isTy = addressMode === "TY";
   const textarea = useRef<HTMLTextAreaElement>(null);
   const wasPending = useRef(false);
@@ -36,7 +41,7 @@ export function MessageComposer({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (isEmpty || isPending) {
+    if (isEmpty || isPending || !isReady) {
       return;
     }
 
@@ -71,7 +76,7 @@ export function MessageComposer({
             id="chat-message"
             name="message"
             value={value}
-            disabled={isPending}
+            disabled={isPending || !isReady}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={isPending ? "Навигатор отвечает…" : isTy ? "Напиши вопрос о курсах, сроках или оплате" : "Напишите вопрос о курсах, сроках или оплате"}
@@ -81,7 +86,7 @@ export function MessageComposer({
           />
         </div>
 
-        <button type="submit" disabled={isEmpty || isPending}>
+        <button type="submit" disabled={isEmpty || isPending || !isReady}>
           {isPending ? "Навигатор отвечает…" : "Отправить"}
         </button>
 

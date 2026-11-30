@@ -64,13 +64,13 @@ for (const [label, render] of SURFACES) {
     assert.match(html, /<ol class="conversation__list" role="list" aria-live="polite" aria-relevant="additions"><li class="message message--assistant">/u);
   });
 
-  test(`E1/E11 ${label}: no name or ты/вы question, and the composer is ready on «вы»`, () => {
+  test(`E1/E11 ${label}: no setup question; server-rendered composer waits for hydration`, () => {
     const html = render();
 
     assert.equal(html.includes(INITIAL_ADDRESS_PROMPT), false, label);
     assert.doesNotMatch(html, SETUP_QUESTION, label);
     assert.match(html, /<textarea id="chat-message" name="message"[^>]*placeholder="Напишите вопрос о курсах, сроках или оплате"/u, label);
-    assert.doesNotMatch(html, /<textarea[^>]*disabled/u, label);
+    assert.match(html, /<textarea[^>]*disabled/u, label);
     assert.equal(html.includes("Готовлю ответ…"), false, label);
     assert.equal(html.includes('role="alert"'), false, label);
   });
