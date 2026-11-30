@@ -1592,7 +1592,7 @@ async function orchestrateNavigatorTurn(
     );
   }
 
-  const isRecommendation = /с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+(?:мне\s+)?подходит|подберите\s+курс|что\s+имеет\s+смысл\s+пройти/iu.test(query);
+  const isRecommendation = /с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+(?:мне\s+)?подходит|что\s+(?:мне\s+)?выбрать|подберите\s+курс|что\s+имеет\s+смысл\s+пройти/iu.test(query);
   const genericRecommendation = /^\s*(?:здравствуйте[!. ,]*\s*)?(?:с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+мне\s+подходит|подберите\s+курс)[?!.\s]*$/iu.test(query);
   const knownAudience = /коуч|консультант|клиент|собственник|руководител|сотрудник|команд|топ[-\s]?менеджер/iu.test(query);
   if (isRecommendation && (genericRecommendation || knownAudience) && resolveCourseReferences(query).kind === "ZERO" && !hasEnrollmentPaymentIntent(query) && options.conversationState?.pendingConfirmation == null && options.conversationState?.deferredRequest == null) {

@@ -116,3 +116,20 @@ test('flagship checks the live sixth stream and falls back on conflicting dates'
     assert.doesNotMatch(result.message, /26\.07\.2027/u);
   }
 });
+
+test('payment policy keeps the legacy installment flag disabled while allowing flagship payment by levels', async () => {
+  const { ACADEMY_COMMERCIAL_POLICY_ADDENDUM } = await import('../../src/lib/academy/commercial-policy-addendum.ts');
+  assert.equal(ACADEMY_COMMERCIAL_POLICY_ADDENDUM.installments.offered, false);
+  assert.equal(ACADEMY_COMMERCIAL_POLICY_ADDENDUM.paymentInParts.courseId, 'structural-typology');
+  assert.deepEqual(ACADEMY_COMMERCIAL_POLICY_ADDENDUM.paymentInParts.subsequentPaymentsRub, [100_000, 50_000]);
+});
+
+test('a coach asking what to choose receives the flagship recommendation', async () => {
+  const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
+  const result = await orchestrateNavigatorResponse([{ role: 'user', content: 'Я коуч, хочу использовать типологию в работе с клиентами. Что выбрать?' }], {
+    dependencies: { classifyAct: async () => { throw new Error('model must not be needed'); } },
+  });
+  assert.match(result.message, /Структурная типология/u);
+  assert.match(result.message, /structural-typology/u);
+  assert.doesNotMatch(result.message, /Маслоу|Нормативная ситуация/u);
+});
