@@ -21,9 +21,7 @@ import * as profileApi from "../../src/lib/navigation/conversation-profile.ts";
 import { INITIAL_ADDRESS_PROMPT } from "../../src/lib/navigation/conversation-profile.ts";
 
 const OWNER_WELCOME =
-  "Здравствуйте! Я — Навигатор Академии структурной типологии.\n" +
-  "Помогу разобраться в образовательных программах, формате и условиях обучения, а также выбрать подходящий курс.\n" +
-  "С чего вы хотели бы начать?";
+  "Здравствуйте. Я Навигатор Академии структурной типологии. Помогу выбрать курс и отвечу на вопросы о программе, сроках и оплате.";
 
 const SETUP_QUESTION =
   /как\s+к\s+вам\s+обращаться|как\s+вас\s+(?:называть|зовут)|на\s+«ты»\s+или\s+на\s+«вы»|«ты»\s+или\s+«вы»|напишите\s+имя|прежде\s+чем\s+начн[её]м/iu;
@@ -71,7 +69,7 @@ for (const [label, render] of SURFACES) {
 
     assert.equal(html.includes(INITIAL_ADDRESS_PROMPT), false, label);
     assert.doesNotMatch(html, SETUP_QUESTION, label);
-    assert.match(html, /<textarea id="chat-message" name="message"[^>]*placeholder="Напишите вопрос о материалах Академии"/u, label);
+    assert.match(html, /<textarea id="chat-message" name="message"[^>]*placeholder="Напишите вопрос о курсах, сроках или оплате"/u, label);
     assert.doesNotMatch(html, /<textarea[^>]*disabled/u, label);
     assert.equal(html.includes("Готовлю ответ…"), false, label);
     assert.equal(html.includes('role="alert"'), false, label);
