@@ -38,7 +38,7 @@ function courseReference(course: AcademyCourse): string {
 }
 
 function primaryCourseSentence(course: AcademyCourse): string {
-  return `В текущем каталоге Академии ей соответствует курс ${courseReference(course)}.`;
+  return `Вам подойдёт курс ${courseReference(course)}.`;
 }
 
 /**
@@ -82,7 +82,7 @@ function secondarySequence(courseIds: readonly string[]): string {
     return courseReference(course);
   });
 
-  return `Если идти дальше по подтверждённой последовательности Академии: ${courses.join(
+  return `Следующий шаг: ${courses.join(
     " → ",
   )}.`;
 }
@@ -148,19 +148,21 @@ function descriptionPrefix(
 }
 
 export async function composeNavigatorAnswer(
-  _messages: readonly ConversationMessage[],
+  messages: readonly ConversationMessage[],
   decision: NavigationDecision,
   options: ComposeNavigatorAnswerOptions = {},
 ): Promise<string> {
   if (decision.state === "ASK_MORE") {
-    return [
-      "Чтобы выбрать учебную траекторию на подтверждённых основаниях, мне нужно уточнить несколько вещей.",
-      russianQuestionBlock(decision.questions),
-    ].join("\n\n");
+    const query = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
+    if (decision.candidateCourseIds.length === 0 && /с чего начать|что мне подходит|какой курс (?:мне )?(?:подойд[её]т|выбрать)|подберите курс|что имеет смысл пройти/iu.test(query)) {
+      if (/коуч|консультант|клиент/iu.test(query)) return "Вам подойдёт флагманский курс «Структурная типология» — он помогает глубже разобраться в структуре личности и применять типологию в работе с людьми.";
+      return "Хорошая первая ступень — курс «Различные уровни сознания»: 4 онлайн-встречи по 2 часа в Zoom, 45 000 ₽, записи остаются у вас. Следующий уровень — флагманский курс «Структурная типология».";
+    }
+    return `Чтобы точнее подобрать курс, уточните: ${russianQuestionBlock(decision.questions.slice(0, 1))}`;
   }
 
   if (decision.state === "NO_CURRENT_COURSE_MATCH") {
-    return `${descriptionPrefix(options.profile)} я сейчас не вижу в текущем каталоге Академии курса, для которого есть достаточно подтверждённых оснований для рекомендации.`;
+    return `${descriptionPrefix(options.profile)} я пока не вижу подходящего курса в Академии. Могу помочь разобраться, какая программа ближе к вашей задаче.`;
   }
 
   const primary = getAcademyCourse(decision.primaryCourseId);

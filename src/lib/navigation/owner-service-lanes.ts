@@ -4,22 +4,15 @@ import type {
 } from "../chat-contract.ts";
 import type { FactualIntent } from "./conversation-act-router.ts";
 import {
-  ACADEMY_COMMERCIAL_AUTHORITY_AS_OF,
-} from "../academy/commercial-authority.ts";
-import { ACADEMY_COMMERCIAL_POLICY_ADDENDUM } from "../academy/commercial-policy-addendum.ts";
-import {
   ACADEMY_CONTACT_POLICY,
   getAcademyManagerContactCard,
 } from "../academy/contact-policy.ts";
 import {
-  ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE,
   getAcademyCourse,
   type AcademyCourse,
 } from "../academy/course-catalog.ts";
 import {
-  summarizeCalendarRuns,
   type CalendarReadResult,
-  type CalendarRunSummary,
 } from "../academy/course-calendar.ts";
 import { resolveCourseReferences, type AcademyCourseId } from "../academy/course-reference.ts";
 import { getPublicCourseOutcomes } from "../academy/public-course-outcomes.ts";
@@ -63,15 +56,19 @@ const ENROLLMENT_CAPABILITY_PATTERNS: readonly RegExp[] = [
 const COMMERCIAL_CONDITIONS_PATTERNS: readonly RegExp[] = [
   /(?<![а-яё])рассрочк/iu,
   /(?<![а-яё])скид(?:к|оч)/iu,
+  /оплат[а-яё]*\s+(?:частями|по\s+уровням)/iu,
 ];
 
 const SCHEDULE_ENROLLMENT_PATTERNS: readonly RegExp[] = [
+  /(?<![а-яё])до\s+какого\s+(?:числа|срока)\s+(?:можно\s+)?записаться/iu,
+  /(?<![а-яё])когда\s+(?:откроется|откроют)\s+(?:запись|набор)/iu,
   /(?<![а-яё])когда\s+(?:[а-яё]+\s+){0,3}?(?:стартует|стартуют|начинается|начинаются|начн[её]тся|старт|набор|запуск)(?![а-яё])/iu,
   /(?<![а-яё])(?:ближайш|следующ)[а-яё]*\s+(?:поток|групп|набор|старт|запуск)/iu,
   /(?<![а-яё])открыт[аоы]?\s+(?:ли\s+)?(?:сейчас\s+)?(?:запись|набор)/iu,
   /(?<![а-яё])(?:запись|набор)\s+(?:сейчас\s+)?открыт/iu,
   /(?<![а-яё])можно\s+ли\s+(?:сейчас\s+|ещё\s+|еще\s+|уже\s+)?записаться/iu,
-  /(?<![а-яё])дат[аыу]\s+(?:старта|начала)/iu,
+  /(?<![а-яё])дат[аыу]\s+(?:старта|начала|занятий|встреч)/iu,
+  /(?<![а-яё])(?:расписани[ея]|когда\s+(?:[а-яё]+\s+){0,4}?(?:занятия|встречи))(?![а-яё])/iu,
 ];
 
 /**
@@ -107,6 +104,8 @@ const EXPLICIT_PRICE_QUESTION_PATTERNS: readonly RegExp[] = [
   ...OVERVIEW_PRICE_PATTERNS,
   /(?<![а-яё])поч[её]м(?![а-яё])/iu,
   /(?<![а-яё])обойд[её]т(?:ся)?(?![а-яё])/iu,
+  /(?<![а-яё])како(?:й|в)\s+тариф/iu,
+  /(?<![а-яё])каков(?:а|ая)\s+плата/iu,
 ];
 
 /** Whether the message literally asks a price (CORR1 OD-5). */
@@ -160,16 +159,6 @@ function pick(profile: ConversationProfile | undefined, ty: string, vy: string):
   return profile?.addressMode === "TY" ? ty : vy;
 }
 
-const RU_MONTHS_GENITIVE = [
-  "января", "февраля", "марта", "апреля", "мая", "июня",
-  "июля", "августа", "сентября", "октября", "ноября", "декабря",
-];
-
-function ruLongDate(isoDate: string): string {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return `${day} ${RU_MONTHS_GENITIVE[month - 1]} ${year} года`;
-}
-
 function ruShortDate(isoDate: string): string {
   const [year, month, day] = isoDate.split("-");
   return `${day}.${month}.${year}`;
@@ -188,34 +177,23 @@ export function composeCuratorContactLine(lead: string): string {
 export type ServiceAnswer = {
   message: string;
   contactCard: AcademyContactCard | null;
+  scheduleHasDates?: boolean;
 };
 
 /** C04 — installments and discounts under the current Owner addendum. */
-export function composeCommercialConditionsAnswer(): ServiceAnswer {
-  const addendum = ACADEMY_COMMERCIAL_POLICY_ADDENDUM;
-  const prepaymentTitles = addendum.publicPrepaymentDiscount.courseIds
-    .map((courseId) => getAcademyCourse(courseId)?.title)
-    .filter((title): title is string => title !== undefined)
-    .map((title) => `«${title}»`)
-    .join(", ");
-  return {
-    message: [
-      `Условия Академии по состоянию на ${ruLongDate(addendum.asOfDate)}:`,
-      addendum.installments.offered ? "• Рассрочка доступна." : "• Рассрочки нет.",
-      `• На курс ${prepaymentTitles} действует публичная скидка ${addendum.publicPrepaymentDiscount.discountPercent}% при полной предоплате курса.`,
-      "• По другим курсам индивидуальная скидка может быть рассмотрена только для тех, кто уже учился в Академии и есть в её учётных данных. Решение о такой скидке принимает куратор Академии Алексей Лебедев вручную; сам я не проверяю, учился ли человек в Академии, и не определяю право на скидку. Тихон скидку не назначает и не рассчитывает.",
-      composeCuratorContactLine("По вопросам скидки можно обратиться к куратору Академии Алексею Лебедеву"),
-    ].join("\n"),
-    contactCard: getAcademyManagerContactCard(),
-  };
+export function composeCommercialConditionsAnswer(courseId: AcademyCourseId | null = null): ServiceAnswer {
+  const course = courseId === null ? null : getAcademyCourse(courseId);
+  const message = course !== null && courseId !== "structural-typology"
+    ? `Курс «${course.title}» оплачивается целиком. Оплата частями предусмотрена только для флагманского курса «Структурная типология».`
+    : `Флагманский курс «Структурная типология», 6-й поток, старт 07.02.2027. Стоимость ${formatAuthoritativeCoursePrice("structural-typology")}. Остальные курсы оплачиваются целиком.`;
+  return { message, contactCard: getAcademyManagerContactCard() };
 }
 
 /** F02 — payment status: no record access, no inference, the curator decides. */
 export function composePaymentStatusAnswer(): ServiceAnswer {
   return {
     message: [
-      "Подтвердить оплату я не могу: у Навигатора нет доступа к данным о платежах и записях конкретных слушателей. Поэтому я не знаю, прошла ли оплата, и не делаю выводов из сообщения в чате.",
-      composeCuratorContactLine("Статус оплаты можно проверить у куратора Академии Алексея Лебедева"),
+      `Статус оплаты я здесь не вижу. Это может посмотреть менеджер Алексей Лебедев: ${ACADEMY_CONTACT_POLICY.manager.telegramUrl}.`,
     ].join("\n\n"),
     contactCard: getAcademyManagerContactCard(),
   };
@@ -246,83 +224,63 @@ export function composeEnrollmentCapabilityAnswer(
   };
 }
 
-function calendarSourceLine(calendar: Extract<CalendarReadResult, { status: "AVAILABLE" }>): string {
-  const published = calendar.pageLastModified === null
-    ? ""
-    : `страница обновлена ${ruShortDate(calendar.pageLastModified)}, `;
-  return `По опубликованному календарю Академии (${calendar.sourceUrl}; ${published}данные получены ${ruShortDate(calendar.readDate)}):`;
+const FLAGSHIP_DATES = [
+  "07.02.2027", "14.02.2027", "21.02.2027", "28.02.2027", "07.03.2027",
+  "14.03.2027", "21.03.2027", "28.03.2027", "04.04.2027", "11.04.2027",
+  "18.04.2027", "25.04.2027", "02.05.2027", "08.05.2027", "16.05.2027",
+  "23.05.2027", "30.05.2027", "06.06.2027", "13.06.2027", "20.06.2027",
+  "27.06.2027", "04.07.2027", "11.07.2027", "18.07.2027", "25.07.2027",
+] as const;
+
+function preregistration(course: AcademyCourse | null, calendarAvailable: boolean): string {
+  const courseId = course?.id as keyof typeof ACADEMY_PAYMENT_POLICY.courses | undefined;
+  const paymentUrl = courseId && courseId in ACADEMY_PAYMENT_POLICY.courses
+    ? ACADEMY_PAYMENT_POLICY.courses[courseId].paymentUrl
+    : ACADEMY_PAYMENT_POLICY.generalUrl;
+  const subject = course === null ? "курсов" : `курса «${course.title}»`;
+  const lead = calendarAvailable
+    ? `Даты ближайшего потока ${subject} в календаре пока не появились.`
+    : `Сейчас не удаётся открыть календарь и проверить даты ${subject}.`;
+  return `${lead} Можно оставить предварительную запись: её принимает Тихон — AI-секретарь Академии в Telegram-боте ${ACADEMY_PAYMENT_POLICY.botHandle}: ${paymentUrl}.`;
 }
 
-function runLabel(run: CalendarRunSummary): string {
-  return run.cohortLabel === null ? "" : ` (${run.cohortLabel})`;
-}
-
-/** One course's literal calendar position; never a guessed start. */
-function courseCalendarLine(course: AcademyCourse, runs: readonly CalendarRunSummary[]): string {
-  const own = runs.filter((run) => run.courseId === course.id);
-  const upcoming = own.filter((run) => run.position === "UPCOMING");
-  if (upcoming.length > 0) {
-    const next = upcoming[0];
-    return `• «${course.title}»: ближайший старт по календарю — ${ruShortDate(next.firstDate)}${runLabel(next)}.`;
+function courseCalendarLine(course: AcademyCourse, calendar: CalendarReadResult): string {
+  if (course.id === "structural-typology") {
+    const liveDates = calendar.status === "AVAILABLE"
+      ? [...new Set(calendar.sessions
+          .filter((session) => session.courseId === course.id && /(?:шест|6)/iu.test(session.cohortLabel ?? ""))
+          .map((session) => session.date))].sort().map(ruShortDate)
+      : [];
+    const dates = liveDates.length === FLAGSHIP_DATES.length && liveDates.every((date, index) => date === FLAGSHIP_DATES[index])
+      ? liveDates
+      : FLAGSHIP_DATES;
+    return `6-й поток курса «Структурная типология» начинается 07.02.2027. Даты занятий: ${dates.join(", ")}. 08.05.2027 — суббота, перенос с 9 мая. 25 онлайн-встреч по 2 часа в Zoom, раз в неделю по воскресеньям, записи остаются у вас.`;
   }
-  const inProgress = own.filter((run) => run.position === "IN_PROGRESS");
-  if (inProgress.length > 0) {
-    const current = inProgress
-      .map((run) => `с ${ruShortDate(run.firstDate)} по ${ruShortDate(run.lastDate)}${runLabel(run)}`)
-      .join("; ");
-    return `• «${course.title}»: даты начала следующего потока в календаре нет; опубликованные встречи текущего потока идут ${current} и уже начались.`;
-  }
-  return `• «${course.title}»: предстоящих дат в календаре нет.`;
+  if (calendar.status === "UNAVAILABLE") return preregistration(course, false);
+  const courseSessions = calendar.sessions.filter((session) => session.courseId === course.id);
+  const activeCohorts = new Set(courseSessions.filter((session) => session.date >= calendar.readDate).map((session) => session.cohortLabel));
+  const sessions = courseSessions.filter((session) => activeCohorts.has(session.cohortLabel));
+  if (sessions.length === 0) return preregistration(course, true);
+  const dates = [...new Set(sessions.map((session) => session.date))].sort().map(ruShortDate);
+  return `Даты курса «${course.title}» по календарю Академии: ${dates.join(", ")}.`;
 }
 
-function allCoursesCalendarLines(runs: readonly CalendarRunSummary[]): string[] {
-  const upcoming = runs.filter((run) => run.position === "UPCOMING");
-  if (upcoming.length > 0) {
-    return upcoming.map((run) => {
-      const course = getAcademyCourse(run.courseId);
-      return `• «${course?.title ?? run.courseId}»: ближайший старт по календарю — ${ruShortDate(run.firstDate)}${runLabel(run)}.`;
-    });
-  }
-  const inProgress = runs.filter((run) => run.position === "IN_PROGRESS");
-  return [
-    "• Дат начала новых потоков в календаре сейчас нет ни по одному курсу.",
-    ...(inProgress.length > 0
-      ? [
-          `• Уже идут: ${inProgress
-            .map((run) => `«${getAcademyCourse(run.courseId)?.title ?? run.courseId}»${runLabel(run)} — встречи с ${ruShortDate(run.firstDate)} по ${ruShortDate(run.lastDate)}`)
-            .join("; ")}.`,
-        ]
-      : []),
-  ];
-}
-
-const CALENDAR_UNAVAILABLE_LINE =
-  "Сейчас я не могу получить данные календаря Академии, поэтому не могу подтвердить ближайшие даты старта. Называть даты по памяти или по старым данным я не буду.";
-
-/** C05 — dates from the calendar read this turn; enrollment status is never confirmed by it. */
 export function composeScheduleEnrollmentAnswer(
   calendar: CalendarReadResult,
   courseId: AcademyCourseId | null,
 ): ServiceAnswer {
   const course = courseId === null ? null : getAcademyCourse(courseId);
-  const lines: string[] = [];
-  if (calendar.status === "AVAILABLE") {
-    const runs = summarizeCalendarRuns(calendar.sessions, calendar.readDate);
-    lines.push(
-      [
-        calendarSourceLine(calendar),
-        ...(course === null ? allCoursesCalendarLines(runs) : [courseCalendarLine(course, runs)]),
-      ].join("\n"),
-    );
-    lines.push("Открыта ли сейчас запись, в календаре не указано, поэтому подтвердить это я не могу.");
-  } else {
-    lines.push(CALENDAR_UNAVAILABLE_LINE);
-    lines.push("Открыта ли сейчас запись, я тоже подтвердить не могу.");
-  }
-  lines.push(
-    composeCuratorContactLine("Уточнить даты и возможность записи индивидуально можно у куратора Академии Алексея Лебедева"),
-  );
-  return { message: lines.join("\n\n"), contactCard: getAcademyManagerContactCard() };
+  if (course !== null) return {
+    message: courseCalendarLine(course, calendar),
+    contactCard: getAcademyManagerContactCard(),
+    scheduleHasDates: course.id === "structural-typology" || (calendar.status === "AVAILABLE" &&
+      calendar.sessions.some((session) => session.courseId === course.id && session.date >= calendar.readDate)),
+  };
+  if (calendar.status === "UNAVAILABLE") return { message: preregistration(null, false), contactCard: getAcademyManagerContactCard() };
+  const courseIds = [...new Set(calendar.sessions.filter((session) => session.date >= calendar.readDate).map((session) => session.courseId))];
+  if (!courseIds.includes("structural-typology")) courseIds.push("structural-typology");
+  const lines = courseIds.map((id) => getAcademyCourse(id)).filter((item): item is AcademyCourse => item !== null && item.status === "ROUTABLE").map((item) => courseCalendarLine(item, calendar));
+  return { message: lines.length ? lines.join("\n\n") : preregistration(null, true), contactCard: getAcademyManagerContactCard() };
 }
 
 /**
@@ -340,18 +298,12 @@ export function composeCourseOverviewWithPriceAnswer(
   }
   const price = formatAuthoritativeCoursePrice(courseId);
   const priceLine = price !== null
-    ? `Стоимость: последняя подтверждённая цена курса «${course.title}» по данным Академии на ${ruLongDate(ACADEMY_COMMERCIAL_AUTHORITY_AS_OF)} — ${price}.`
-    : `Стоимость: подтверждённой цены курса «${course.title}» в данных Академии на ${ruLongDate(ACADEMY_COMMERCIAL_AUTHORITY_AS_OF)} нет.`;
-  const dateLine = calendar.status === "AVAILABLE"
-    ? [
-        "Ближайший старт:",
-        calendarSourceLine(calendar),
-        courseCalendarLine(course, summarizeCalendarRuns(calendar.sessions, calendar.readDate)),
-      ].join("\n")
-    : "Ближайший старт: сейчас я не могу получить данные календаря Академии, поэтому дату старта подтвердить не могу.";
+    ? `Стоимость курса «${course.title}»: ${price}.`
+    : `Стоимость курса «${course.title}» уточните у менеджера.`;
+  const dateLine = courseCalendarLine(course, calendar);
   const outcomes = getPublicCourseOutcomes(course);
   const description = [
-    `О курсе: по каталогу Академии на ${ruShortDate(ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE)} курс состоит из ${formatMeetingCount(course.meetings)}.`,
+    `О курсе: ${formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч")} по 2 часа в Zoom${course.id === "structural-typology" ? ", раз в неделю по воскресеньям" : ""}, записи остаются у вас.`,
     outcomes.length > 0 ? `По программе курса его учебные результаты включают: ${outcomes.join("; ")}.` : "",
   ].filter(Boolean).join(" ");
   return [

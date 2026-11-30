@@ -706,7 +706,7 @@ test("unresolved historical course references constrain dependent questions only
   );
 });
 
-test("router prompt digest is the D-1 re-baseline and the catalog payload is byte-identical to the pre-correction baseline", async () => {
+test("router prompt is preserved and catalog payload contains the current course names", async () => {
   let captured: readonly { role: string; content: string }[] = [];
   await routeConversationAct([user("Что такое архетип Тени?")], {
     callJson: async (requestMessages) => {
@@ -727,8 +727,8 @@ test("router prompt digest is the D-1 re-baseline and the catalog payload is byt
   // Historical pre-C1 value, recorded from HEAD 12384565 and still pinned at 9b486ff5:
   // a1fbf1a77b2debe9fc8ea846ab0ff05272042348ea220c7844aa321ee089fbdc.
   assert.equal(digest(captured[0]?.content ?? ""), "a5368d8d6a77603ea8a6f284a77fa1c5929c2a1a210fde609247b946b775897d");
-  // User payload: unchanged since HEAD 12384565 with the same input.
-  assert.equal(digest(captured[1]?.content ?? ""), "50046da18c07a53b719a17770dd37e949168419194a21316487f1879c79e4310");
+  assert.match(captured[1]?.content ?? "", /Различные уровни сознания/u);
+  assert.match(captured[1]?.content ?? "", /Пирамида потребностей Маслоу/u);
 });
 
 /* ---------------------------------------------------------------------------

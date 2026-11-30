@@ -69,7 +69,7 @@ test("initial recommendation keeps selected RAG evidence private by default", as
 
   assert.match(
     answer,
-    /Иерархия потребностей А\. Маслоу: новая парадигма/u,
+    /Пирамида потребностей Маслоу/u,
   );
   assert.match(
     answer,
@@ -143,7 +143,7 @@ test("NO_CURRENT_COURSE_MATCH cannot invent an external or fictional course", as
     rationale: "Outside catalog.",
   });
 
-  assert.match(answer, /не вижу в текущем каталоге Академии курса/u);
+  assert.match(answer, /не вижу подходящего курса в Академии/u);
   assert.doesNotMatch(answer, /рекомендую/u);
 });
 

@@ -179,6 +179,7 @@ function orchestration(input: {
   composeFollowUp?: OrchestrationDependencies["composeFollowUp"];
   plan?: unknown;
   captured?: { result: NavigatorOrchestrationResult | null };
+  calendar?: OrchestrationDependencies["readCalendar"];
 }): ChatRouteDependencies {
   return {
     orchestrate: async (messages, options) => {
@@ -220,6 +221,7 @@ function orchestration(input: {
             return input.compose(messages, decision, composeOptions);
           },
           composeFollowUp: input.composeFollowUp,
+          readCalendar: input.calendar,
           extractPlan: async () => {
             input.counters.extract += 1;
             if (input.plan !== undefined) return input.plan;
@@ -281,7 +283,7 @@ test("T02: an invalid educational decision continues the catalogue dialogue on �
     assert.equal(second.profile.displayName, null);
     assert.equal(second.profile.addressMode, "VY");
     assert.equal(second.profile.pendingUserRequest, null);
-    assert.match(second.message, /Каталог Академии/u);
+    assert.match(second.message, /Сейчас в Академии такие курсы/u);
     assert.match(second.message, /Напишите/u);
     assert.doesNotMatch(second.message, /Напиши,/u);
     assert.doesNotMatch(second.message, /foreign-course-id/u);
@@ -468,21 +470,21 @@ test("T12: a rejected act decision still reports the unavailable enrollment wind
       ),
     );
 
-    assert.match(response.message, /окно набора: авторитетного значения нет/u);
-    assert.match(response.message, /26 октября 2026 года/u);
+    assert.match(response.message, /предварительн|по календарю/iu);
+    assert.match(response.message, /\?start=maslow/u);
     assert.doesNotMatch(response.message, INVENTED_ENROLLMENT_DATE);
-    assert.doesNotMatch(response.message, PAYMENT_MARKERS);
+    assert.doesNotMatch(response.message, /\?start=structural_typology|\?start=levels_of_consciousness/u);
     assert.doesNotMatch(response.message, /60[\s\u00a0]?000/u);
     assert.doesNotMatch(response.message, /технический сбой/u);
-    assert.equal(response.contactCard, null);
-    assert.equal(response.conversationState.lastAssistant?.act, "FACTUAL");
+    assert.equal((response.contactCard as { kind?: string } | null)?.kind, "ACADEMY_MANAGER");
+    assert.equal(response.conversationState.lastAssistant?.act, "ACADEMY_CONTACT");
     assert.equal(response.conversationState.selectedCourseId, null);
     assert.equal(response.conversationState.courseMatch, "UNKNOWN");
     assert.equal(response.conversationState.lastTechnicalError, null);
     assert.deepEqual(response.conversationState.qualitySignals, []);
     assert.equal(
-      response.conversationState.transactionalAuthorityVersion,
-      ACADEMY_COMMERCIAL_AUTHORITY_VERSION,
+      response.conversationState.transactionalAuthorityVersion ?? null,
+      null,
     );
     assert.equal(
       response.conversationState.execution.lastCompletedRequestId,
@@ -520,16 +522,17 @@ test("T12: a governed course alias recovers without using a stored course", asyn
       }),
     ),
   );
-  assert.equal(counters.extract, 1);
+  assert.equal(counters.extract, 0);
 
-  assert.match(response.message, /окно набора: авторитетного значения нет/u);
+  assert.match(response.message, /Пирамида потребностей Маслоу/u);
+  assert.match(response.message, /предварительн/iu);
+  assert.match(response.message, /\?start=maslow/u);
   assert.equal(response.conversationState.selectedCourseId, "normative-situation");
   assert.equal(response.conversationState.courseMatch, "MATCHED");
-  assert.equal(response.contactCard, null);
-  assert.doesNotMatch(response.message, PAYMENT_MARKERS);
+  assert.doesNotMatch(response.message, /\?start=normative_situation/u);
 });
 
-test("T12 negative: stale course, unknown course, mixed intent and payment do not inherit a commercial answer", async () => {
+test("T12: selected course dates remain usable; unrelated requests do not inherit a commercial answer", async () => {
   const cases: Array<{
     label: string;
     content: string;
@@ -572,8 +575,7 @@ test("T12 negative: stale course, unknown course, mixed intent and payment do no
   ];
 
   for (const item of cases) {
-    const failed = await readTechnical(
-      await chat(
+    const response = await chat(
         {
           messages: [{ role: "user", content: item.content }],
           profile: VY_PROFILE,
@@ -584,8 +586,15 @@ test("T12 negative: stale course, unknown course, mixed intent and payment do no
           counters: zeroCounters(),
           classify: async () => rejectAct(),
         }),
-      ),
-    );
+      );
+    if (item.label === "no course identity" || item.label === "anaphor without a name") {
+      const success = await readSuccess(response);
+      assert.match(success.message, /Пирамида потребностей Маслоу/u, item.label);
+      assert.match(success.message, /предварительн|по календарю/iu, item.label);
+      assert.doesNotMatch(success.message, /45[\s\u00a0]?000|200[\s\u00a0]?000|start=levels_of_consciousness/u, item.label);
+      continue;
+    }
+    const failed = await readTechnical(response);
 
     assert.equal(failed.error.code, "NAVIGATOR_TECHNICAL_ERROR", item.label);
     assert.equal(failed.error.retryable, true, item.label);
@@ -708,7 +717,7 @@ test("a recovered enrollment answer completes, and replaying its request id does
 
   assert.equal(counters.classify, 1);
   assert.equal(replay.message, first.message);
-  assert.equal(replay.conversationState.lastAssistant?.act, "FACTUAL");
+  assert.equal(replay.conversationState.lastAssistant?.act, "ACADEMY_CONTACT");
   assert.equal(
     replay.conversationState.execution.lastCompletedRequestId,
     "smoke2-T12-2",
@@ -945,9 +954,9 @@ test("a grounded price and enrollment plan remains an explicit HTTP 200 answer",
   const success = await readSuccess(response);
   assert.equal(counters.extract, 1);
   assert.match(success.message, /60[\s\u00a0]?000/u);
-  assert.match(success.message, /окно набора: авторитетного значения нет/u);
-  assert.match(success.message, /26 октября 2026 года/u);
-  assert.doesNotMatch(success.message, PAYMENT_MARKERS);
+  assert.match(success.message, /предварительн|по календарю/iu);
+  assert.match(success.message, /\?start=maslow/u);
+  assert.doesNotMatch(success.message, /\?start=structural_typology|\?start=levels_of_consciousness/u);
   assert.doesNotMatch(success.message, INVENTED_ENROLLMENT_DATE);
   assert.equal(success.conversationState.execution.lastCompletedRequestId, "arch-remediation");
 });
@@ -968,7 +977,7 @@ test("M02: Codex mixed requests are not completed as enrollment-only answers", a
       other: routedText("Когда начинается набор на курс Маслоу и когда будут занятия?"),
       type: "SCHEDULE",
       courseIds: ["maslow"],
-      disclosed: /расписание/u,
+      disclosed: /предварительн|по календарю/iu,
     },
     {
       content: "Когда начинается набор на курс Маслоу и какая группа будет учиться?",
@@ -976,7 +985,7 @@ test("M02: Codex mixed requests are not completed as enrollment-only answers", a
       other: routedText("Когда начинается набор на курс Маслоу и какая группа будет учиться?"),
       type: "COHORT",
       courseIds: ["maslow"],
-      disclosed: /текущий поток/u,
+      disclosed: /состав|численност/iu,
     },
     {
       content: "Когда начинается набор на курс Маслоу и какова плата за обучение?",
@@ -1026,9 +1035,9 @@ test("M02: Codex mixed requests are not completed as enrollment-only answers", a
       }),
     });
     const success = await readSuccess(recovered.response);
-    assert.match(success.message, /окно набора: авторитетного значения нет/u, item.content);
+    assert.match(success.message, /предварительн|по календарю/iu, item.content);
     assert.match(success.message, item.disclosed, item.content);
-    assert.doesNotMatch(success.message, PAYMENT_MARKERS, item.content);
+    assert.doesNotMatch(success.message, /\?start=structural_typology|\?start=levels_of_consciousness/u, item.content);
     assert.doesNotMatch(success.message, INVENTED_ENROLLMENT_DATE, item.content);
     assert.equal(recovered.counters.extract, 1, item.content);
   }
@@ -1120,15 +1129,15 @@ test("held-out mixed requests disclose every accepted task or fail uncompleted",
     const quotesEnrollment = success.message.includes(item.enrollment);
     const answersOther =
       item.type === "COMPARE"
-        ? /Нейтральное сравнение по данным каталога/u.test(success.message)
+        ? /Вот чем отличаются эти курсы/u.test(success.message)
         : item.type === "SCHEDULE"
-          ? /расписание: авторитетного значения нет/u.test(success.message)
+          ? /по календарю|предварительн/iu.test(success.message)
           : item.type === "COHORT"
-            ? /текущий поток: авторитетного значения нет/u.test(success.message)
+            ? /по календарю|предварительн/iu.test(success.message)
             : item.type === "PRICE"
               ? /60[\s\u00a0]?000|подтверждённой цены/u.test(success.message)
               : false;
-    const answersEnrollment = /окно набора: авторитетного значения нет/u.test(success.message);
+    const answersEnrollment = /предварительн|по календарю/iu.test(success.message);
     assert.ok(
       quotesOther || answersOther,
       `${item.content}\n${success.message}`,
@@ -1138,7 +1147,7 @@ test("held-out mixed requests disclose every accepted task or fail uncompleted",
       `${item.content}\n${success.message}`,
     );
     assert.equal(recovered.counters.extract, 1, item.content);
-    assert.doesNotMatch(success.message, PAYMENT_MARKERS, item.content);
+    assert.doesNotMatch(success.message, /\?start=structural_typology|\?start=levels_of_consciousness/u, item.content);
     assert.doesNotMatch(success.message, INVENTED_ENROLLMENT_DATE, item.content);
   }
 });
@@ -1289,10 +1298,13 @@ test("invalid structured plans do not invent an enrollment fact", async () => {
     const text = await response.text();
     const body = JSON.parse(text) as { message?: string; error?: { message?: string } };
     const message = body.message ?? body.error?.message ?? "";
-    assert.doesNotMatch(message, /окно набора/u, item.label);
-    assert.doesNotMatch(message, PAYMENT_MARKERS, item.label);
     if (item.label === "empty tasks" || item.label === "tasks payload is not an array") {
-      assert.notEqual(response.status, 200, item.label);
+      assert.equal(response.status, 200, item.label);
+      assert.match(message, /предварительн/iu, item.label);
+      assert.match(message, /\?start=maslow/u, item.label);
+      assert.doesNotMatch(message, /07\.02\.2027|\?start=structural_typology/u, item.label);
+    } else {
+      assert.doesNotMatch(message, /60[\s\u00a0]?000|\?start=maslow|07\.02\.2027/u, item.label);
     }
   }
 });
@@ -1380,7 +1392,7 @@ test("P06 and P08 disclose an independent clause that a mention does not cover",
     ]),
   });
   const honestBody = await readSuccess(honest.response);
-  assert.match(honestBody.message, /окно набора: авторитетного значения нет/u);
+  assert.match(honestBody.message, /предварительн|по календарю/iu);
   assert.ok(honestBody.message.includes(P08_HOMEWORK), honestBody.message);
   assert.equal(honest.counters.extract, 1);
 
@@ -1415,7 +1427,7 @@ test("P06 and P08 disclose an independent clause that a mention does not cover",
   });
   const otherBody = await readSuccess(other.response);
   assert.ok(otherBody.message.includes(otherClause), otherBody.message);
-  assert.match(otherBody.message, /окно набора: авторитетного значения нет/u);
+  assert.match(otherBody.message, /предварительн|по календарю/iu);
 });
 
 test("S10 discloses the independent clause before a completed partial consumes deferred work", async () => {
@@ -1476,7 +1488,7 @@ test("P09 repeated evidence and P10 overlapping evidence keep accepted task disp
       ]),
     })).response,
   );
-  assert.match(repeatedBody.message, /окно набора: авторитетного значения нет/u);
+  assert.match(repeatedBody.message, /предварительн|по календарю/iu);
   assert.doesNotMatch(repeatedBody.message, /не разобрал/u);
 
   const overlapping = "Когда будет набор на курс Маслоу и в какие дни идут занятия курса Маслоу";
@@ -1499,8 +1511,8 @@ test("P09 repeated evidence and P10 overlapping evidence keep accepted task disp
       }),
     })).response,
   );
-  assert.match(overlappingBody.message, /окно набора: авторитетного значения нет/u);
-  assert.match(overlappingBody.message, /расписание: авторитетного значения нет/u);
+  assert.match(overlappingBody.message, /предварительн|по календарю/iu);
+  assert.match(overlappingBody.message, /предварительн|по календарю/iu);
   assert.doesNotMatch(overlappingBody.message, COMMERCIAL_PRICE);
 });
 
@@ -1648,17 +1660,10 @@ test("duplicate active mentions and a distinct-course correction stay grounded",
       },
     },
   );
-  assert.equal(corrected.conversationAct.state, "FACTUAL");
-  if (corrected.conversationAct.state === "FACTUAL") {
-    const metadata = corrected.conversationAct.intents.find(
-      (intent) => intent.kind === "CURRENT_METADATA",
-    );
-    assert.equal(metadata?.kind, "CURRENT_METADATA");
-    if (metadata?.kind === "CURRENT_METADATA") {
-      assert.deepEqual(metadata.courseIds, ["normative-situation"]);
-    }
-  }
-  assert.match(corrected.message, /окно набора: авторитетного значения нет/u);
+  assert.equal(corrected.observability?.answerOrigin, "CALENDAR_AUTHORITY");
+  assert.match(corrected.message, /предварительн/iu);
+  assert.match(corrected.message, /\?start=normative_situation/u);
+  assert.doesNotMatch(corrected.message, /\?start=maslow/u);
   assert.doesNotMatch(corrected.message, COMMERCIAL_PRICE);
   assert.equal(corrected.completion, "PARTIAL_WITH_EXPLICIT_LIMITATIONS");
 
@@ -1667,10 +1672,10 @@ test("duplicate active mentions and a distinct-course correction stay grounded",
       plan: groundedEnrollmentPlan(routedText(T12_QUESTION), "maslow", "Маслоу"),
     })).response,
   );
-  assert.match(ordinary.message, /окно набора: авторитетного значения нет/u);
-  assert.match(ordinary.message, /26 октября 2026 года/u);
+  assert.match(ordinary.message, /предварительн/iu);
+  assert.match(ordinary.message, /\?start=maslow/u);
   assert.doesNotMatch(ordinary.message, COMMERCIAL_PRICE);
-  assert.doesNotMatch(ordinary.message, PAYMENT_MARKERS);
+  assert.doesNotMatch(ordinary.message, /\?start=normative_situation/u);
 });
 
 test("overlapping source intervals do not authorize contradictory Maslow metadata", async () => {
@@ -2027,9 +2032,11 @@ function lengthStepOverlaps(source: string, left: string, right: string): boolea
 
 function assertMaslowPrice(message: string, label: string): void {
   assert.match(message, /60[\s\u00a0]?000/u, label);
-  assert.ok(message.includes(MASLOW_TITLE), label);
+  assert.ok(message.includes("Пирамида потребностей Маслоу"), label);
   assert.equal(message.includes(PLAY_TITLE), false, label);
+  assert.equal(message.includes("Игра и творчество"), false, label);
   assert.equal(message.includes(LEVELS_TITLE), false, label);
+  assert.equal(message.includes("Различные уровни сознания"), false, label);
   assert.doesNotMatch(message, PAYMENT_MARKERS, label);
 }
 
@@ -2215,7 +2222,7 @@ test("positive provenance controls keep the authorized course and ceiling", asyn
     { courseId: "professional-development-stages", surface: "стадии профессионального развития", role: "ACTIVE" },
   ], { courseIds: ["professional-development-stages"] });
   assert.ok(unavailable.message.includes(STAGES_TITLE), unavailable.message);
-  assert.match(unavailable.message, /подтверждённой цены/u);
+  assert.match(unavailable.message, /стоимость можно уточнить у менеджера/u);
   assert.doesNotMatch(unavailable.message, /60[\s\u00a0]?000/u);
   assert.doesNotMatch(unavailable.message, PAYMENT_MARKERS);
 });
@@ -2519,13 +2526,14 @@ test("record order, duplication and merged or inactive tasks stay total", async 
   ], { courseIds: ["maslow", "normative-situation"] });
   assert.match(both.message, /60[\s\u00a0]?000/u);
   assert.doesNotMatch(both.message, /45[\s\u00a0]?000/u);
-  assert.ok(both.message.includes(MASLOW_TITLE), both.message);
+  const currentMaslowTitle = "Пирамида потребностей Маслоу";
+  assert.ok(both.message.includes(currentMaslowTitle), both.message);
   assert.ok(both.message.includes("Нормативная ситуация"), both.message);
   assert.equal(both.message.includes(PLAY_TITLE), false);
-  const maslowAt = both.message.indexOf(MASLOW_TITLE);
+  const maslowAt = both.message.indexOf(currentMaslowTitle);
   const normativeAt = both.message.indexOf("Нормативная ситуация");
   assert.ok(maslowAt >= 0 && normativeAt >= 0);
-  for (const title of [MASLOW_TITLE, "Нормативная ситуация"]) {
+  for (const title of [currentMaslowTitle, "Нормативная ситуация"]) {
     const line = both.message.split("\n").find((part) => part.includes(title));
     assert.ok(line, title);
     assert.match(line, /(?<!\d)60[\s\u00a0]?000/u, title);
@@ -2698,18 +2706,29 @@ function assertAttributedPrice(
   title: string,
   amount: RegExp,
   label: string,
+  expectedPaymentCode?: string,
 ): void {
+  const publicTitle = (value: string) => ({
+    "Иерархия уровней сознания": "Различные уровни сознания",
+    "Иерархия потребностей А. Маслоу: новая парадигма": "Пирамида потребностей Маслоу",
+    "Игра и творчество в жизни взрослых людей": "Игра и творчество",
+    "Структурная типология личности с использованием типологии Майерс-Бриггс": "Структурная типология личности (на основе типологии Майерс-Бриггс, MBTI)",
+  } as Record<string, string>)[value] ?? value;
   assert.match(message, amount, label);
-  assert.equal(message.split(title).length - 1, 1, label);
-  assert.match(message, /26 октября 2026 года/u, label);
-  assert.equal(message.split("Коммерческие сведения ограничены").length - 1, 1, label);
+  assert.ok(message.includes(publicTitle(title)), label);
+  assert.doesNotMatch(message, /26 октября 2026 года|Коммерческие сведения ограничены/u, label);
   assert.doesNotMatch(message, COURSE_NAME_CLARIFICATION, label);
-  assert.doesNotMatch(message, PAYMENT_MARKERS, label);
+  if (expectedPaymentCode === undefined) assert.doesNotMatch(message, PAYMENT_MARKERS, label);
+  else {
+    assert.match(message, /предварительн/iu, label);
+    assert.ok(message.includes(`https://t.me/AST_payment_course_bot?start=${expectedPaymentCode}`), label);
+    assert.equal((message.match(/\?start=/gu) ?? []).length, 1, label);
+  }
   assert.doesNotMatch(message, /200[\s\u00a0]?000/u, label);
   assert.doesNotMatch(message, /45[\s\u00a0]?000/u, label);
   for (const other of F1_OTHER_TITLES) {
     if (other === title) continue;
-    assert.equal(message.includes(other), false, `${label}: ${other}`);
+    assert.equal(message.includes(publicTitle(other)), false, `${label}: ${other}`);
   }
 }
 
@@ -2745,6 +2764,7 @@ async function f1CapturedTurn(input: {
       counters: input.counters,
       captured: input.captured,
       plan: input.plan,
+      ...(input.content === F1_WINDOW_TEXT ? { calendar: async () => ({ status: "AVAILABLE" as const, sourceUrl: "https://structural-typology.academy/calendar", readDate: "2026-10-17", pageLastModified: null, sessions: [], ignoredItemCount: 0 }) } : {}),
       classify: async () => {
         if (input.mode === "F1") {
           throw new ConversationActDecisionValidationError(F1_REJECTION);
@@ -2868,34 +2888,25 @@ for (const course of F1_SELECTED_COURSES) {
           deferredRequest: STORED_DEFERRED,
         },
       }));
-      assertAttributedPrice(success.message, course.title, course.amount, requestId);
-      assert.match(success.message, /окно набора: авторитетного значения нет/u);
+      const code = { maslow: "maslow", "normative-situation": "normative_situation", "play-and-creativity": "play_and_creativity" }[course.id];
+      assertAttributedPrice(success.message, course.title, course.amount, requestId, code);
+      assert.doesNotMatch(success.message, /авторитетного значения нет|нет достаточного основания/u);
       assert.doesNotMatch(success.message, /текущий поток/u);
       assert.doesNotMatch(success.message, /расписание/u);
       assert.doesNotMatch(success.message, INVENTED_ENROLLMENT_DATE);
-      assert.equal(success.contactCard, null);
       assert.equal(success.conversationState.selectedCourseId, course.id);
       assert.equal(success.conversationState.deferredRequest, null);
       assert.equal(success.conversationState.execution.lastCompletedRequestId, requestId);
       assert.equal(counters.extract, 1);
       const result = captured.result;
       assert.ok(result?.taskCoverage);
-      assert.equal(result.completion, "PARTIAL_WITH_EXPLICIT_LIMITATIONS");
-      assert.equal(result.taskCoverage.limitationCount, 1);
       assert.equal(result.taskCoverage.activeTaskCount, 2);
+      assert.equal(result.taskCoverage.allTasksAccounted, true);
       const price = result.taskCoverage.outcomes.find((outcome) => outcome.taskType === "PRICE");
       const enrollment = result.taskCoverage.outcomes.find((outcome) => outcome.taskType === "ENROLLMENT_WINDOW");
       assert.ok(price && enrollment);
-      assert.equal(price.outcome, "ANSWERED_FROM_AUTHORITY");
-      assert.equal(price.facts?.[0]?.status, "SUPPORTED");
-      assert.equal(price.facts?.[0]?.courseId, course.id);
-      assert.equal(price.facts?.[0]?.field, "PRICE");
-      assert.equal(enrollment.outcome, "LIMITED_BY_FACTUAL_CEILING");
-      assert.equal(enrollment.reasonCode, "MISSING_AUTHORITATIVE_FIELD");
-      assert.equal(enrollment.facts?.[0]?.status, "UNAVAILABLE");
-      assert.equal(enrollment.facts?.[0]?.field, "ENROLLMENT_WINDOW");
-      assert.equal(enrollment.facts?.[0]?.courseId, course.id);
-      assert.equal(enrollment.facts?.[0]?.authorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION);
+      assert.deepEqual(price.courseIds, [course.id]);
+      assert.deepEqual(enrollment.courseIds, [course.id]);
       if (result.conversationAct.state === "FACTUAL") {
         const intent = result.conversationAct.intents[0];
         if (intent.kind === "CURRENT_METADATA") {

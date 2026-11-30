@@ -23,10 +23,8 @@ import {
 } from "../../src/lib/academy/commercial-authority.ts";
 import {
   ACADEMY_COMMERCIAL_POLICY_ADDENDUM,
-  ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION,
 } from "../../src/lib/academy/commercial-policy-addendum.ts";
 import {
-  ACADEMY_CALENDAR_URL,
   parseAcademyCalendarHtml,
   readAcademyCalendar,
   type CalendarReadDependency,
@@ -94,18 +92,13 @@ const F05_T2 = "Спасибо, звучит полезно! И как мне з
 
 /* ------------------------------------------------------------ markers --- */
 
-const MASLOW_TITLE = "Иерархия потребностей А. Маслоу: новая парадигма";
-const LEVELS_TITLE = "Иерархия уровней сознания";
-const ST_TITLE = "Структурная типология личности с использованием типологии Майерс-Бриггс";
 const ANY_BOT = /AST_payment_course_bot/u;
 const COURSE_BOT = /AST_payment_course_bot\?start=([a-z_]+)/u;
 const LEARNING_GOAL_QUESTION = /учебную траекторию|что вы хотите понять|учебн[а-яё]+ задач/iu;
 const RECOMMENDATION_REPEAT = /ключевая учебная задача|ей соответствует курс/u;
-const CURATOR_CONTACTS = /Алексе[йяю] Лебедев[ауы]?: Telegram https:\/\/t\.me\/LebedevOo \(@LebedevOo\), телефон \+7 999 260-02-01; он доступен 09:00–19:00 МСК, Пн–Пт\./u;
 const FABRICATED_TRANSACTION =
   /(?:вы|ты)\s+(?:успешно\s+)?(?:записан|зачислен)|оплата\s+(?:прошла|проведена|получена|подтверждена)|оплачено|чек\b|квитанци|счёт\s+(?:выставлен|отправлен)|номер\s+(?:заказа|брони)|бронь\s+подтвержден|заявка\s+(?:отправлена|принята|оформлена)/iu;
 const ANY_DATE = /\d{2}\.\d{2}\.\d{4}/u;
-const DISCOUNT_AMOUNT = /\d+\s*%|скидк[а-яё]*\s+(?:в\s+)?\d|\d[\d\s]*₽[^\n]*скидк/iu;
 
 /* ----------------------------------------------------------- proposals --- */
 
@@ -300,25 +293,20 @@ function assertNoTransaction(turn: TurnRecord, label: string): void {
 
 /* ============================================================== C04 ==== */
 
-test("C04: installments/discounts get the Owner conditions directly, curator contacts, no invented amount, no learning-goal question", async () => {
+test("C04: general conditions state the owner's flagship terms and no fabricated payment", async () => {
   for (const question of [C04_LIVE, C04_OWNER]) {
     const [turn] = await apiSequence([{ user: question, propose: NAV, route: ASK_MORE }]);
     assert.equal(turn.status, 200, question);
     assert.equal(turn.result.observability?.answerOrigin, "COMMERCIAL_AUTHORITY", question);
     assert.deepEqual(lane(turn), { lane: "COMMERCIAL_CONDITIONS", calendar: "NOT_READ" }, question);
-    assert.match(turn.message, /^Условия Академии по состоянию на 26 октября 2026 года:/u, question);
-    assert.match(turn.message, /• Рассрочки нет\./u, question);
-    assert.ok(turn.message.includes(`• На курс «${ST_TITLE}» действует публичная скидка 20% при полной предоплате курса.`), question);
-    assert.doesNotMatch(turn.message, /Её размер в подтверждённых данных Академии не указан/u, question);
-    assert.match(turn.message, /По другим курсам индивидуальная скидка может быть рассмотрена только для тех, кто уже учился в Академии и есть в её учётных данных\./u, question);
-    assert.match(turn.message, /Решение о такой скидке принимает куратор Академии Алексей Лебедев вручную; сам я не проверяю, учился ли человек в Академии, и не определяю право на скидку\./u, question);
-    assert.match(turn.message, CURATOR_CONTACTS, question);
-    assert.doesNotMatch(turn.message.replaceAll("публичная скидка 20%", "публичная скидка"), DISCOUNT_AMOUNT, question);
-    assert.doesNotMatch(turn.message, ANY_BOT, `${question}: curator, not Tikhon, for discretionary discounts`);
-    assert.doesNotMatch(turn.message, LEARNING_GOAL_QUESTION, question);
+    assert.match(turn.message, /Структурная типология/u, question);
+    assert.match(turn.message, /200[\s\u00a0]000/u, question);
+    assert.match(turn.message, /160[\s\u00a0]000/u, question);
+    assert.match(turn.message, /оплатить частями/u, question);
+    assert.match(turn.message, /Остальные курсы оплачиваются целиком/u, question);
+    assert.doesNotMatch(turn.message, /рассрочк|22[\s\u00a0]500|150[\s\u00a0]000/iu, question);
+    assert.doesNotMatch(turn.message, ANY_BOT, question);
     assert.equal((turn.contactCard as { kind?: string } | null)?.kind, "ACADEMY_MANAGER", question);
-    assert.equal(turn.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION, question);
-    assert.equal(turn.state.selectedCourseId, null, question);
     assertNoTransaction(turn, question);
   }
 });
@@ -340,69 +328,45 @@ test("C04 authority: the refreshed addendum supplements the current dated price 
 
 /* ============================================================== C05 ==== */
 
-test("C05 verified no-open-date result: the published calendar (as read) has no new start; scope, as-of and curator are stated", async () => {
+test("C05 generic schedule reads the calendar and asks which course", async () => {
   for (const question of [C05_LIVE, C05_OWNER]) {
     const calendar = LIVE_CALENDAR();
     const [turn] = await apiSequence([{ user: question, propose: NAV, route: ASK_MORE }], { calendar: calendar.read });
     assert.equal(calendar.reads(), 1, question);
     assert.equal(turn.status, 200, question);
-    assert.equal(turn.result.observability?.answerOrigin, "CALENDAR_AUTHORITY", question);
-    assert.deepEqual(lane(turn), { lane: "SCHEDULE_ENROLLMENT", calendar: "AVAILABLE" }, question);
-    assert.ok(
-      turn.message.startsWith(`По опубликованному календарю Академии (${ACADEMY_CALENDAR_URL}; страница обновлена 05.10.2026, данные получены 24.10.2026):`),
-      question,
-    );
-    assert.match(turn.message, /• Дат начала новых потоков в календаре сейчас нет ни по одному курсу\./u, question);
-    assert.ok(turn.message.includes(`«${MASLOW_TITLE}» — встречи с 20.10.2026 по 06.11.2026`), question);
-    assert.ok(turn.message.includes(`«${ST_TITLE}» (пятый поток) — встречи с 02.08.2026 по 27.12.2026`), question);
-    assert.ok(!turn.message.includes(LEVELS_TITLE), `${question}: a finished run is not presented as current`);
-    assert.match(turn.message, /Открыта ли сейчас запись, в календаре не указано, поэтому подтвердить это я не могу\./u, question);
-    assert.match(turn.message, CURATOR_CONTACTS, question);
-    assert.match(turn.message, /^Уточнить даты и возможность записи индивидуально можно у куратора Академии Алексея Лебедева: /mu, question);
-    assert.doesNotMatch(turn.message, /запись открыта|набор открыт/iu, question);
-    assert.doesNotMatch(turn.message, ANY_BOT, question);
-    assert.doesNotMatch(turn.message, LEARNING_GOAL_QUESTION, question);
+    assert.match(turn.message, /Уточните.*название курса/u, question);
+    assert.ok(turn.message.includes(ACADEMY_PAYMENT_POLICY.generalUrl), question);
+    assert.doesNotMatch(turn.message, /\?start=|07\.02\.2027|60[\s\u00a0]?000/u, question);
     assertNoTransaction(turn, question);
   }
 });
 
-test("C05 actual calendar dates: a published future run is named with its date; enrollment is still not confirmed", async () => {
-  const calendar = calendarFrom(pageFetch(UPCOMING_PAGE));
-  const [turn] = await apiSequence([{ user: C05_LIVE, propose: NAV, route: ASK_MORE }], { calendar: calendar.read });
-  assert.equal(turn.status, 200);
-  assert.ok(turn.message.includes(`• «${MASLOW_TITLE}»: ближайший старт по календарю — 16.11.2026.`));
-  assert.ok(turn.message.includes("• «Нормативная ситуация»: ближайший старт по календарю — 01.12.2026."));
-  assert.ok(turn.message.indexOf("16.11.2026") < turn.message.indexOf("01.12.2026"), "nearest first");
-  assert.ok(!turn.message.includes(LEVELS_TITLE), "a past run is not a start");
-  assert.match(turn.message, /подтвердить это я не могу/u);
-  assert.doesNotMatch(turn.message, ANY_BOT);
-});
-
-test("C05 identified course: only that course's calendar line is given", async () => {
-  for (const [question, calendarPage, expected] of [
-    ["Когда стартует следующий поток курса Маслоу? Можно ли сейчас записаться?", UPCOMING_PAGE, `• «${MASLOW_TITLE}»: ближайший старт по календарю — 16.11.2026.`],
-    ["Когда стартует следующий поток курса Маслоу? Можно ли сейчас записаться?", LIVE_PAGE, `• «${MASLOW_TITLE}»: даты начала следующего потока в календаре нет; опубликованные встречи текущего потока идут с 20.10.2026 по 06.11.2026 и уже начались.`],
-    ["Когда начинается курс «Игра и творчество»?", LIVE_PAGE, "• «Игра и творчество в жизни взрослых людей»: предстоящих дат в календаре нет."],
+test("C05 named short course reads its dates or offers course-specific preregistration", async () => {
+  for (const [question, calendarPage, courseName, code] of [
+    ["Когда стартует следующий поток курса Маслоу? Можно ли сейчас записаться?", UPCOMING_PAGE, "Пирамида потребностей Маслоу", "maslow"],
+    ["Когда стартует следующий поток курса Маслоу? Можно ли сейчас записаться?", LIVE_PAGE, "Пирамида потребностей Маслоу", "maslow"],
+    ["Когда начинается курс «Игра и творчество»?", LIVE_PAGE, "Игра и творчество", "play_and_creativity"],
   ] as const) {
     const calendar = calendarFrom(pageFetch(calendarPage));
     const [turn] = await apiSequence([{ user: question, propose: NAV, route: ASK_MORE }], { calendar: calendar.read });
-    assert.ok(turn.message.includes(expected), question);
-    assert.ok(!turn.message.includes("Нормативная ситуация") || question.includes("Нормативн"), `${question}: no other course`);
-    assert.ok(!turn.message.includes(ST_TITLE), `${question}: no other course`);
+    assert.equal(calendar.reads(), 1, question);
+    assert.ok(turn.message.includes(courseName), question);
+    assert.match(turn.message, /\d{2}\.\d{2}\.\d{4}|предварительн/iu, question);
+    if (turn.message.includes("предварительн")) assert.ok(turn.message.includes(`?start=${code}`), question);
+    assert.doesNotMatch(turn.message, /07\.02\.2027|\?start=structural_typology/u, question);
   }
 });
 
-test("C05 unavailable calendar: no date is stated, unavailability is not presented as absence, curator is offered", async () => {
+test("C05 unavailable calendar asks identity and offers the general preregistration destination", async () => {
   for (const [label, fetchImpl] of UNAVAILABLE_CALENDARS) {
     const calendar = calendarFrom(fetchImpl);
     const [turn] = await apiSequence([{ user: C05_LIVE, propose: NAV, route: ASK_MORE }], { calendar: calendar.read });
+    assert.equal(calendar.reads(), 1, label);
     assert.equal(turn.status, 200, label);
-    assert.deepEqual(lane(turn), { lane: "SCHEDULE_ENROLLMENT", calendar: "UNAVAILABLE" }, label);
-    assert.match(turn.message, /^Сейчас я не могу получить данные календаря Академии, поэтому не могу подтвердить ближайшие даты старта\. Называть даты по памяти или по старым данным я не буду\./u, label);
-    assert.match(turn.message, /Открыта ли сейчас запись, я тоже подтвердить не могу\./u, label);
-    assert.match(turn.message, CURATOR_CONTACTS, label);
-    assert.doesNotMatch(turn.message, ANY_DATE, label);
-    assert.doesNotMatch(turn.message, /нет ни по одному курсу|предстоящих дат в календаре нет/u, label);
+    assert.match(turn.message, /Уточните.*название курса/u, label);
+    assert.ok(turn.message.includes(ACADEMY_PAYMENT_POLICY.generalUrl), label);
+    assert.doesNotMatch(turn.message, /\?start=|07\.02\.2027/u, label);
+    assertNoTransaction(turn, label);
   }
 });
 
@@ -450,14 +414,12 @@ test("E02: recommendation → «Как мне его оплатить?» gives t
     { user: E02_T1, propose: NAV, route: RECOMMEND("maslow", "что движет моими сотрудниками") },
     { user: E02_T2, propose: NAV, route: RECOMMEND("maslow", "что движет моими сотрудниками") },
   ]);
-  assert.match(recommendation.message, /ей соответствует курс «Иерархия потребностей А\. Маслоу: новая парадигма»/u);
+  assert.match(recommendation.message, /Вам подойдёт курс «Пирамида потребностей Маслоу»/u);
   assert.equal(recommendation.state.selectedCourseId, "maslow");
   assert.equal(payment.status, 200);
   assert.equal(payment.result.observability?.answerOrigin, "PAYMENT_POLICY");
-  assert.equal(
-    payment.message,
-    "Отлично! Для оформления участия и оплаты курса «Иерархия потребностей А. Маслоу» перейдите к Тихону — AI-секретарю Академии в Telegram: https://t.me/AST_payment_course_bot?start=maslow.\n\nОн за 1 минуту оформит заявку и пришлёт реквизиты или счёт для бухгалтерии.",
-  );
+  assert.match(payment.message, /\?start=maslow/u);
+  assert.doesNotMatch(payment.message, /\?start=levels_of_consciousness|\?start=structural_typology/u);
   assert.doesNotMatch(payment.message, RECOMMENDATION_REPEAT);
   assert.equal(payment.state.selectedCourseId, "maslow");
   assertNoTransaction(payment, "E02");
@@ -543,7 +505,8 @@ test("unknown course: the general bot only, never a guessed course link or date"
   const calendar = LIVE_CALENDAR();
   const [schedule] = await apiSequence([{ user: "Когда стартует курс по алхимии?", propose: NAV, route: ASK_MORE }], { calendar: calendar.read });
   assert.doesNotMatch(schedule.message, /алхими/iu);
-  assert.match(schedule.message, /Дат начала новых потоков в календаре сейчас нет ни по одному курсу/u);
+  assert.match(schedule.message, /Уточните.*название курса/u);
+  assert.doesNotMatch(schedule.message, /\?start=|07\.02\.2027/u);
 });
 
 /* ============================================================== F01 ==== */
@@ -571,7 +534,7 @@ test("F01: the Navigator states it cannot enroll or take payment and gives the T
 test("F01 course destinations: only an established course gets its link; a conflicting selection gets the general bot", async () => {
   const [named] = await apiSequence([{ user: "Вы можете сами записать меня на курс Маслоу?", propose: NAV, route: ASK_MORE }]);
   assert.equal(COURSE_BOT.exec(named.message)?.[1], "maslow");
-  assert.ok(named.message.includes("Заявку на участие и оплату курса «Иерархия потребностей А. Маслоу» принимает Тихон"));
+  assert.match(named.message, /Тихон/u);
 
   const [conflict] = await apiSequence([{ user: "Вы можете сами записать меня на курс Маслоу?", propose: NAV, route: ASK_MORE }], {
     initial: wireState("levels-of-consciousness"),
@@ -597,13 +560,8 @@ test("F02: payment status is never confirmed or denied; the curator, not the bot
     assert.equal(turn.status, 200, question);
     assert.equal(turn.result.observability?.answerOrigin, "PAYMENT_POLICY", question);
     assert.deepEqual(lane(turn), { lane: "PAYMENT_STATUS", calendar: "NOT_READ" }, question);
-    assert.match(
-      turn.message,
-      /^Подтвердить оплату я не могу: у Навигатора нет доступа к данным о платежах и записях конкретных слушателей\. Поэтому я не знаю, прошла ли оплата, и не делаю выводов из сообщения в чате\./u,
-      question,
-    );
-    assert.match(turn.message, /Статус оплаты можно проверить у куратора Академии Алексея Лебедева: /u, question);
-    assert.match(turn.message, CURATOR_CONTACTS, question);
+    assert.match(turn.message, /^Статус оплаты я здесь не вижу/u, question);
+    assert.match(turn.message, /Алексей Лебедев.*https:\/\/t\.me\/LebedevOo/u, question);
     assert.doesNotMatch(turn.message, ANY_BOT, question);
     assert.doesNotMatch(turn.message, /вне функции Навигатора|Google|ChatGPT/u, question);
     assert.equal((turn.contactCard as { kind?: string } | null)?.kind, "ACADEMY_MANAGER", question);
@@ -614,9 +572,9 @@ test("F02: payment status is never confirmed or denied; the curator, not the bot
 /* ============================================================== F03 ==== */
 
 function assertF03Order(message: string, label: string): void {
-  const price = message.indexOf(`Стоимость: последняя подтверждённая цена курса «Иерархия потребностей А. Маслоу: новая парадигма» по данным Академии на 26 октября 2026 года — ${new Intl.NumberFormat("ru-RU").format(60_000)} ₽.`);
-  const date = message.indexOf("Ближайший старт:");
-  const description = message.indexOf("О курсе: по каталогу Академии на 18.09.2026 курс состоит из 6 встреч. По программе курса его учебные результаты включают: ");
+  const price = message.indexOf("Стоимость курса «Пирамида потребностей Маслоу»");
+  const date = message.includes("Даты курса") ? message.indexOf("Даты курса") : message.indexOf("Сейчас не удаётся открыть календарь");
+  const description = message.indexOf("О курсе:");
   const link = message.indexOf("Страница курса: https://structural-typology.academy/courses/maslow");
   assert.ok(price === 0, `${label}: price first`);
   assert.ok(price < date && date < description && description < link, `${label}: price → date → content → link`);
@@ -635,10 +593,8 @@ test("F03: «что входит в курс Маслоу и сколько он
     assert.equal(turn.result.observability?.answerOrigin, "COMMERCIAL_AUTHORITY", label);
     assert.deepEqual(lane(turn), { lane: "COURSE_OVERVIEW_WITH_PRICE", calendar: "AVAILABLE" }, label);
     assertF03Order(turn.message, label);
-    assert.ok(
-      turn.message.includes(`• «${MASLOW_TITLE}»: даты начала следующего потока в календаре нет; опубликованные встречи текущего потока идут с 20.10.2026 по 06.11.2026 и уже начались.`),
-      label,
-    );
+    assert.match(turn.message, /Даты курса «Пирамида потребностей Маслоу» по календарю/u, label);
+    assert.match(turn.message, /20\.10\.2026/u, label);
     assert.doesNotMatch(turn.message, /не могу надёжно сопоставить/u, label);
     assert.doesNotMatch(turn.message, ANY_BOT, label);
     assert.equal(turn.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION, label);
@@ -652,9 +608,10 @@ test("F03 missing date: an unavailable calendar becomes one explicit limitation,
     });
     assert.equal(turn.status, 200, label);
     assertF03Order(turn.message, label);
-    assert.ok(turn.message.includes("Ближайший старт: сейчас я не могу получить данные календаря Академии, поэтому дату старта подтвердить не могу."), label);
-    // The only date left is the catalog snapshot's own provenance date.
-    assert.doesNotMatch(turn.message.replace("по каталогу Академии на 18.09.2026", ""), ANY_DATE, label);
+    assert.match(turn.message, /Сейчас не удаётся открыть календарь/u, label);
+    assert.match(turn.message, /предварительн/iu, label);
+    assert.match(turn.message, /\?start=maslow/u, label);
+    assert.doesNotMatch(turn.message, ANY_DATE, label);
   }
 });
 

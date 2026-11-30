@@ -1,4 +1,4 @@
-import type { FormEvent, KeyboardEvent } from "react";
+import { useEffect, useRef, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
 
 import {
   MAX_CHAT_MESSAGE_LENGTH,
@@ -14,6 +14,10 @@ type MessageComposerProps = {
   onSubmit: () => void;
 };
 
+const subscribeToHydration = () => () => {};
+const clientReady = () => true;
+const serverNotReady = () => false;
+
 export function MessageComposer({
   value,
   isPending,
@@ -22,12 +26,22 @@ export function MessageComposer({
   onSubmit,
 }: MessageComposerProps) {
   const isEmpty = value.trim().length === 0;
+  const isReady = useSyncExternalStore(subscribeToHydration, clientReady, serverNotReady);
   const isTy = addressMode === "TY";
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const wasPending = useRef(false);
+
+  useEffect(() => {
+    if (wasPending.current && !isPending && window.matchMedia("(hover: hover) and (pointer: fine)").matches && document.activeElement === document.body) {
+      textarea.current?.focus();
+    }
+    wasPending.current = isPending;
+  }, [isPending]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (isEmpty || isPending) {
+    if (isEmpty || isPending || !isReady) {
       return;
     }
 
@@ -58,23 +72,21 @@ export function MessageComposer({
         <div className="composer__field">
           <label htmlFor="chat-message">Ваш вопрос</label>
           <textarea
+            ref={textarea}
             id="chat-message"
             name="message"
             value={value}
+            disabled={isPending || !isReady}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={
-              isTy
-                ? "Напиши вопрос о материалах Академии"
-                : "Напишите вопрос о материалах Академии"
-            }
+            placeholder={isPending ? "Навигатор отвечает…" : isTy ? "Напиши вопрос о курсах, сроках или оплате" : "Напишите вопрос о курсах, сроках или оплате"}
             aria-describedby="composer-hint"
             maxLength={MAX_CHAT_MESSAGE_LENGTH}
             rows={2}
           />
         </div>
 
-        <button type="submit" disabled={isEmpty || isPending}>
+        <button type="submit" disabled={isEmpty || isPending || !isReady}>
           {isPending ? "Навигатор отвечает…" : "Отправить"}
         </button>
 

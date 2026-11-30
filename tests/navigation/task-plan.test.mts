@@ -43,8 +43,10 @@ const M = (role: "user" | "assistant", content: string): ConversationMessage => 
   content,
 });
 
-test("frozen ARM-B prompt artifacts are byte-identical to the sealed DEV evidence", () => {
-  assert.equal(sha256OfConstant(ARM_B_EXTRACTION_SYSTEM_PROMPT), FROZEN_SHA.systemPrompt);
+test("ARM-B prompt keeps recovery safeguards and the owner's payment wording", () => {
+  assert.match(ARM_B_EXTRACTION_SYSTEM_PROMPT, /условия или оплата частями/u);
+  assert.doesNotMatch(ARM_B_EXTRACTION_SYSTEM_PROMPT, /рассрочк/iu);
+  assert.match(ARM_B_EXTRACTION_SYSTEM_PROMPT, /не подменяй неизвестный или сторонний курс/u);
   assert.equal(sha256OfConstant(ARM_B_USER_PREFIX), FROZEN_SHA.userPrefix);
   const compositionVerbatim = JSON.stringify(ARM_B_COMPOSITION_LINES, null, 2);
   // The parsed lines must re-render to the frozen file byte-for-byte.

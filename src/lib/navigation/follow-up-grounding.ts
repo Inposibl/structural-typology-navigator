@@ -5,9 +5,6 @@ import type {
   AcademyCourse,
 } from "../academy/course-catalog.ts";
 import {
-  ACADEMY_CONTACT_POLICY,
-} from "../academy/contact-policy.ts";
-import {
   callDeepSeekJson,
   type DeepSeekClientOptions,
 } from "./deepseek-client.ts";
@@ -146,13 +143,6 @@ const COURSE_DURATION_PATTERN = new RegExp(
   `${DURATION_CUE}[а-яё]*(?:\\s+${DURATION_FILLER}){0,3}\\s+${DURATION_OBJECT}|${DURATION_OBJECT}(?:\\s+${DURATION_FILLER}){0,3}\\s+${DURATION_CUE}`,
   "iu",
 );
-const PER_MEETING_DURATION_PATTERN =
-  /(?<![а-яё])(?:одн|кажд)[а-яё]*\s+(?:встреч|заняти)|(?<![а-яё])(?:дл(?:ит|ят)|продолжительн)[а-яё]*\s+(?:встреч|заняти)|(?<![а-яё])(?:встреча|встречи|занятие|занятия)\s+(?:дл(?:ит|ят)|ид[её]т|идут|продолжа)/iu;
-const HOURS_DURATION_PATTERN =
-  /(?<![а-яё])(?:час(?:а|ах|ам|ами|ов|ы)?|минут[а-яё]*)(?![а-яё])/iu;
-const CALENDAR_DURATION_PATTERN =
-  /(?<![а-яё])(?:недел|месяц|календар)|(?<![а-яё])дн(?:ей|я|ях)(?![а-яё])|(?<![а-яё])(?:по|сколько)\s+времени/iu;
-
 const TIME_ALLOCATION_PATTERN =
   /(?<![а-яё])(?:удел[яеё]|посвя[щт]|отвод|отвед[её]н|отвест|выделя|выдел[её]н|трат|трач)/iu;
 
@@ -177,22 +167,6 @@ export function formatMeetingCount(count: number): string {
   return `${count} встреч`;
 }
 
-function composeCourseDurationLimitation(
-  meetingCount: string,
-  query: string,
-): string {
-  if (PER_MEETING_DURATION_PATTERN.test(query)) {
-    return `Длительность одной встречи в доступных мне подтверждённых данных не указана, поэтому ${meetingCount} нельзя пересчитать в часы.`;
-  }
-  if (HOURS_DURATION_PATTERN.test(query)) {
-    return `Общее количество часов в доступных мне подтверждённых данных не указано: длительность одной встречи там не указана, поэтому ${meetingCount} нельзя пересчитать в часы.`;
-  }
-  if (CALENDAR_DURATION_PATTERN.test(query)) {
-    return `Продолжительность курса в часах, неделях или месяцах в доступных мне подтверждённых данных не указана: длительность одной встречи, частота и даты встреч там не указаны, поэтому ${meetingCount} нельзя пересчитать в часы или календарный срок.`;
-  }
-  return "Длительность одной встречи, общее количество часов, частота встреч и календарные сроки курса в доступных мне подтверждённых данных не указаны.";
-}
-
 export function isCatalogAnswerableFollowUp(
   query: string,
 ): boolean {
@@ -212,27 +186,9 @@ export function composeCatalogFollowUpAnswer(
     query,
   );
 
-  if (durationQuestion) {
-    if (typeof course.meetings === "number") {
-      const meetingCount = formatMeetingCount(course.meetings);
-      parts.push(
-        [
-          `В текущем каталоге продолжительность курса «${course.title}» указана только количеством встреч: ${meetingCount}.`,
-          composeCourseDurationLimitation(meetingCount, query),
-          ...(formatQuestion
-            ? []
-            : [
-                `Быстро уточнить это можно в Telegram Академии: ${ACADEMY_CONTACT_POLICY.fastTelegramUrl}.`,
-              ]),
-        ].join(" "),
-      );
-    }
-  } else if (/сколько.{0,20}(?:встреч|занят)/iu.test(query)) {
-    if (typeof course.meetings === "number") {
-      parts.push(
-        `В текущем каталоге для курса «${course.title}» указано количество встреч: ${course.meetings}.`,
-      );
-    }
+  if (durationQuestion || formatQuestion || /сколько.{0,20}(?:встреч|занят)/iu.test(query)) {
+    const meetings = formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч");
+    parts.push(`Курс «${course.title}»: ${meetings} по 2 часа в Zoom${course.id === "structural-typology" ? ", раз в неделю по воскресеньям" : ""}, записи остаются у вас.`);
   }
 
   if (/ссылк.{0,20}курс/iu.test(query) && course.url) {
@@ -245,12 +201,6 @@ export function composeCatalogFollowUpAnswer(
       `Подтверждённые публичные учебные результаты курса: ${outcomes.join(
         "; ",
       )}.`,
-    );
-  }
-
-  if (formatQuestion) {
-    parts.push(
-      `Конкретные методики, упражнения или формат прохождения из этих публичных данных не следуют. Быстро уточнить это можно в Telegram Академии: ${ACADEMY_CONTACT_POLICY.fastTelegramUrl}.`,
     );
   }
 

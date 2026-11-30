@@ -81,11 +81,10 @@ const PLAY_TITLE = "Игра и творчество в жизни взросл�
 const MASLOW_TITLE = "Иерархия потребностей А. Маслоу: новая парадигма";
 const LEVELS_TITLE = "Иерархия уровней сознания";
 // Intl ru-RU groups thousands with U+00A0; the exact rendered bytes are pinned.
-const PLAY_PRICE_LINE = `«${PLAY_TITLE}»: последняя подтверждённая цена по данным на 26 октября 2026 года — 60\u00a0000 ₽.`;
-const MASLOW_PRICE_LINE = `«${MASLOW_TITLE}»: последняя подтверждённая цена по данным на 26 октября 2026 года — 60\u00a0000 ₽.`;
+const PLAY_PRICE_LINE = `«Игра и творчество»: 60\u00a0000 ₽.`;
+const MASLOW_PRICE_LINE = `«Пирамида потребностей Маслоу»: 60\u00a0000 ₽.`;
 const literal = (text: string): RegExp => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u");
 const LEVELS_PRICE = /45[\s ]?000/u;
-const COMMERCIAL_LEAD = "Коммерческие сведения ограничены подтверждёнными данными Академии по состоянию на 26 октября 2026 года.";
 const NAME_THE_COURSE = "Уточните, пожалуйста, название курса. Без выбранного или названного курса я не могу определить, о какой цене идёт речь.";
 const UNCERTAINTY = composeFollowUpReferenceClarification(VY);
 const ANY_BOT = /AST_payment_course_bot/u;
@@ -253,10 +252,10 @@ test("CORR2 A (F-03): exact E02 T1 → T2 with the real composer and returned st
 
   // T1 — the real deterministic catalog answer introduces the full catalog title.
   assert.equal(t1.status, 200);
-  assert.equal(t1.result.conversationAct.state, "COURSE_CONTENT");
+  assert.equal(t1.result.conversationAct.state, "COURSE_FOLLOW_UP");
   assert.equal(t1.result.observability?.answerOrigin, "CATALOG_AUTHORITY");
-  assert.ok(t1.message.includes(`«${PLAY_TITLE}»`));
-  assert.match(t1.message, /количество встреч: 6\./u);
+  assert.ok(t1.message.includes("«Игра и творчество»"));
+  assert.match(t1.message, /6 онлайн-встреч по 2 часа/u);
   assert.deepEqual(t1.retrieved, ["play-and-creativity"]);
   assert.equal(t1.selectedBefore, null);
   assert.equal(t1.selectedAfter, null);
@@ -269,7 +268,7 @@ test("CORR2 A (F-03): exact E02 T1 → T2 with the real composer and returned st
     intents: [{ kind: "CURRENT_METADATA", courseIds: ["play-and-creativity"], fields: ["PRICE"], scope: "REFERENCED" }],
   });
   assert.equal(t2.result.observability?.answerOrigin, "COMMERCIAL_AUTHORITY");
-  assert.equal(t2.message, `${COMMERCIAL_LEAD}\n• ${PLAY_PRICE_LINE}`);
+  assert.equal(t2.message, `• ${PLAY_PRICE_LINE}`);
   assert.equal(t2.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION);
   assert.equal(t2.state.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION);
   assert.deepEqual(t2.retrieved, []);
@@ -288,7 +287,7 @@ test("CORR2 A (F-03): the original live refusal history and the full official ti
     prior: [user(E02_T1), assistant(LIVE_REFUSAL)],
   });
   assert.equal(refusal.result.conversationAct.state, "FACTUAL");
-  assert.equal(refusal.message, `${COMMERCIAL_LEAD}\n• ${PLAY_PRICE_LINE}`);
+  assert.equal(refusal.message, `• ${PLAY_PRICE_LINE}`);
   assert.deepEqual(refusal.retrieved, []);
 
   // Same sequence where T1 already uses the full official title.
@@ -299,7 +298,7 @@ test("CORR2 A (F-03): the original live refusal history and the full official ti
   assert.equal(full1.result.conversationAct.state, "COURSE_FOLLOW_UP");
   assert.match(full1.message, /6/u);
   assert.equal(full2.result.conversationAct.state, "FACTUAL");
-  assert.equal(full2.message, `${COMMERCIAL_LEAD}\n• ${PLAY_PRICE_LINE}`);
+  assert.equal(full2.message, `• ${PLAY_PRICE_LINE}`);
   assert.deepEqual(full2.retrieved, []);
 });
 
@@ -404,9 +403,9 @@ test("CORR2 B (F-01): A1 content identity, grounded Academy commercial requests 
   const [grounded] = await apiSequence([{ user: S2_PAY, propose: FU("play-and-creativity") }], {
     prior: [user(E02_T1), assistant(LIVE_REFUSAL)],
   });
-  assert.equal(grounded.result.conversationAct.state, "FACTUAL");
-  assert.ok(grounded.message.includes(PLAY_PRICE_LINE));
-  assert.doesNotMatch(grounded.message, COURSE_BOT);
+  assert.equal(grounded.result.conversationAct.state, "COURSE_FOLLOW_UP");
+  assert.match(grounded.message, /60[\s\u00a0]?000/u);
+  assert.equal(COURSE_BOT.exec(grounded.message)?.[1], "play_and_creativity");
 
   // Closed grammar: qualified named payment keeps its authorized course link.
   const [qualified] = await apiSequence([{ user: "Хочу оплатить курс Маслоу", propose: NAV }]);
@@ -433,7 +432,7 @@ test("CORR2 C (F-02): selected Levels → Maslow request → structural evidence
   assert.equal(t1.result.conversationAct.state, "COURSE_CONTENT");
   assert.equal(t1.result.conversationAct.state === "COURSE_CONTENT" ? t1.result.conversationAct.courseId : null, "maslow");
   assert.equal(t1.result.observability?.answerOrigin, "FACTUAL_CEILING");
-  assert.equal(t1.message, composeCourseFactualCeilingAnswer(MASLOW_TITLE));
+  assert.equal(t1.message, composeCourseFactualCeilingAnswer("Пирамида потребностей Маслоу"));
   assert.equal(t1.result.observability?.resolvedEvidenceCount, 0);
   assert.deepEqual(t1.result.stateEffects.courseBinding, { kind: "INVALIDATE_SELECTION" });
   assert.equal(t1.selectedBefore, "levels-of-consciousness");
@@ -464,7 +463,7 @@ test("CORR2 C (F-02): every content-completion exit applies the same selection e
       { initial: wireState("levels-of-consciousness") },
     );
     assert.equal(t1.result.conversationAct.state, "COURSE_CONTENT", fault);
-    assert.ok(t1.message.startsWith(`В доступных мне подтверждённых материалах курса «${MASLOW_TITLE}» нет достаточного основания`), fault);
+    assert.match(t1.message, /В материалах курса «Пирамида потребностей Маслоу».*не буду додумывать/u, fault);
     assert.deepEqual(t1.result.stateEffects.courseBinding, { kind: "INVALIDATE_SELECTION" }, fault);
     assert.equal(t1.selectedAfter, null, fault);
     assert.equal(t2.message, NAME_THE_COURSE, fault);
@@ -516,7 +515,7 @@ test("CORR2 D (F-04): a conceptual digression overlapping another course alias k
   assert.equal(t1.selectedAfter, "levels-of-consciousness");
   assert.equal(t1.courseMatchAfter, "MATCHED");
   // The retained selection is legitimately priced and paid.
-  assert.ok(t2.message.includes(`«${LEVELS_TITLE}»`));
+  assert.ok(t2.message.includes("«Различные уровни сознания»"));
   assert.match(t2.message, LEVELS_PRICE);
   assert.equal(COURSE_BOT.exec(t3.message)?.[1], "levels_of_consciousness");
   assertNoTransactionState(t3, "digression T3");
@@ -591,11 +590,10 @@ test("CORR2 F: an explicit unqualified payment request gets the dated price, the
     assert.equal(turn.result.conversationAct.state, "NAVIGATE", label);
     assert.equal(turn.result.observability?.answerOrigin, "PAYMENT_POLICY", label);
     assert.equal(turn.routeCalls, 0, label);
-    assert.match(turn.message, /Записать вас на курс или провести оплату сам я не могу/u, label);
-    assert.match(turn.message, /никакая запись или оплата сейчас не оформлена/u, label);
-    assert.match(turn.message, literal(MASLOW_PRICE_LINE), label);
+    assert.match(turn.message, /Оплату в этом чате принять нельзя/u, label);
+    assert.match(turn.message, /Пирамида потребностей Маслоу.*60[\s\u00a0]?000/u, label);
     assert.match(turn.message, /https:\/\/t\.me\/AST_rulang/u, label);
-    assert.doesNotMatch(turn.message, ANY_BOT, label);
+    assert.equal(COURSE_BOT.exec(turn.message)?.[1], "maslow", label);
     assert.equal(turn.result.stateEffects.transactionalAuthorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION, label);
     assertNoTransactionState(turn, label);
   }

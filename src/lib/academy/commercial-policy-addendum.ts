@@ -20,6 +20,13 @@ export const ACADEMY_COMMERCIAL_POLICY_ADDENDUM = {
   supplements: ACADEMY_COMMERCIAL_AUTHORITY_ID,
   valueSourceClass: "OWNER_DECISION",
   installments: { offered: false },
+  paymentInParts: {
+    courseId: "structural-typology",
+    firstPaymentDeadline: "2027-02-06",
+    firstPaymentRub: 50_000,
+    subsequentPaymentsRub: [100_000, 50_000],
+    subsequentPaymentTerms: "В течение недели после окончания соответствующего уровня, до начала следующего",
+  },
   publicPrepaymentDiscount: {
     courseIds: ["structural-typology"],
     condition: "FULL_PREPAYMENT",
@@ -43,6 +50,13 @@ export const ACADEMY_COMMERCIAL_POLICY_ADDENDUM = {
   supplements: string;
   valueSourceClass: string;
   installments: { offered: boolean };
+  paymentInParts: {
+    courseId: AcademyCourseId;
+    firstPaymentDeadline: string;
+    firstPaymentRub: number;
+    subsequentPaymentsRub: readonly number[];
+    subsequentPaymentTerms: string;
+  };
   publicPrepaymentDiscount: {
     courseIds: readonly AcademyCourseId[];
     condition: "FULL_PREPAYMENT";

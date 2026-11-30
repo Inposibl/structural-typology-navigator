@@ -4,17 +4,16 @@ import type {
 } from "../chat-contract.ts";
 import {
   ACADEMY_COURSES,
-  ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE,
+  HISTORICAL_COURSE_TITLES,
   getAcademyCourse,
   type AcademyCourse,
 } from "../academy/course-catalog.ts";
 import { getPublicCourseOutcomes } from "../academy/public-course-outcomes.ts";
 import { resolveCourseReferences } from "../academy/course-reference.ts";
+import { ACADEMY_PAYMENT_POLICY, type PaymentCourseId } from "../academy/payment-policy.ts";
 import {
-  commercialAuthorityDateRu as authorityDateRu,
   formatAuthoritativeCoursePrice,
 } from "./commercial-price-response.ts";
-import { ACADEMY_COMMERCIAL_POLICY_ADDENDUM } from "../academy/commercial-policy-addendum.ts";
 import type { ResolvedCourseEvidence } from "../knowledge/retrieval/authority-resolver.ts";
 import type { CourseEvidenceSelection } from "../knowledge/retrieval/evidence-selector.ts";
 import {
@@ -41,7 +40,6 @@ import {
 } from "./follow-up-grounding.ts";
 import type { NavigatorGroundingDetails } from "./navigator-observability.ts";
 import {
-  ACADEMY_CONTACT_POLICY,
   composeCourseFactualCeilingAnswer,
   composeAcademyContactAnswer,
 } from "../academy/contact-policy.ts";
@@ -526,31 +524,17 @@ export type CourseFollowUpOutcome = {
 };
 
 export function composeNavigatorMetaAnswer(): string {
-  return [
-    "Навигатор нужен для выбора и объяснения учебного маршрута внутри Академии структурной типологии.",
-    "Цитаты и ссылки на внутренние материалы не должны появляться в обычной рекомендации автоматически. Я показываю их только по прямому запросу на основания, источники или конкретные выдержки из материалов курса.",
-    "Если вопрос не относится к курсам Академии, Навигатор должен честно обозначить границу своей функции, а не притягивать новый вопрос к уже обсуждавшемуся курсу.",
-  ].join("\n\n");
+  return "Я Навигатор Академии структурной типологии. Помогу выбрать курс, расскажу о программе, сроках и оплате и подскажу, как записаться.";
 }
 
-export function composeNavigatorOutOfScopeAnswer(
-  profile?: PackageAProfile,
-): string {
-  return [
-    "Этот вопрос вне функции Навигатора: здесь я помогаю выбирать и понимать учебные маршруты Академии структурной типологии.",
-    modePick(
-      profile,
-      "Для общего поиска лучше использовать, например, Google или Perplexity; для диалогового разбора — универсальный ассистент вроде ChatGPT. Так ты получишь более качественный ответ по теме, которая не относится к курсам Академии.",
-      "Для общего поиска лучше использовать, например, Google или Perplexity; для диалогового разбора — универсальный ассистент вроде ChatGPT. Так вы получите более качественный ответ по теме, которая не относится к курсам Академии.",
-    ),
-  ].join("\n\n");
+export function composeNavigatorOutOfScopeAnswer(profile?: PackageAProfile): string {
+  return modePick(profile,
+    "Это уже вне моей темы — я помогаю с курсами Академии: подобрать программу, рассказать о сроках и оплате, подсказать, как записаться. Спроси, например, с чего начать или про конкретный курс.",
+    "Это уже вне моей темы — я помогаю с курсами Академии: подобрать программу, рассказать о сроках и оплате, подсказать, как записаться. Спросите, например, с чего начать или про конкретный курс.");
 }
 
 export function composeStableNoMatchAnswer(): string {
-  return [
-    "По уже описанной задаче в текущем каталоге нет курса, который я могу обоснованно рекомендовать.",
-    "Просьба выбрать любой курс не создаёт оснований для рекомендации. Я смогу проверить подбор заново, если появятся новые факты о задаче или изменится каталог Академии.",
-  ].join("\n\n");
+  return "Пока я не вижу подходящего курса под эту задачу. Если расскажете о ней подробнее, попробую помочь с выбором.";
 }
 
 export function composePaymentAmbiguityAnswer(
@@ -558,8 +542,8 @@ export function composePaymentAmbiguityAnswer(
 ): string {
   return modePick(
     profile,
-    "В запросе указано несколько курсов. Назови, пожалуйста, один курс для оплаты — до уточнения я не буду давать платёжную ссылку.",
-    "В запросе указано несколько курсов. Назовите, пожалуйста, один курс для оплаты — до уточнения я не буду давать платёжную ссылку.",
+    `Уточни, пожалуйста, какой курс хочешь оплатить — и я пришлю ссылку на бота ${ACADEMY_PAYMENT_POLICY.botHandle}.`,
+    `Уточните, пожалуйста, какой курс хотите оплатить — и я пришлю ссылку на бота ${ACADEMY_PAYMENT_POLICY.botHandle}.`,
   );
 }
 
@@ -586,8 +570,11 @@ export function composePaymentCourseChangeConfirmationAnswer(
 
 export function composePaymentCourseChangeDeclinedAnswer(
   currentTitle: string,
+  profile?: PackageAProfile,
 ): string {
-  return `Хорошо, курс для оплаты не меняю. Выбранным остаётся «${currentTitle}».`;
+  return modePick(profile,
+    `Хорошо, остаёмся на курсе «${currentTitle}». Если понадобится ссылка на бота оплаты — напиши.`,
+    `Хорошо, остаёмся на курсе «${currentTitle}». Если понадобится ссылка на бота оплаты — напишите.`);
 }
 
 export function composePaymentCourseIdentityRequiredAnswer(
@@ -595,8 +582,8 @@ export function composePaymentCourseIdentityRequiredAnswer(
 ): string {
   return modePick(
     profile,
-    "Перед оплатой нужно заново определить курс. Назови, пожалуйста, точное название курса — до этого платёжную ссылку не дам.",
-    "Перед оплатой нужно заново определить курс. Назовите, пожалуйста, точное название курса — до этого платёжную ссылку не дам.",
+    `Напиши, какой курс хочешь оплатить, — и я дам ссылку на бота ${ACADEMY_PAYMENT_POLICY.botHandle}.`,
+    `Напишите, какой курс хотите оплатить, — и я дам ссылку на бота ${ACADEMY_PAYMENT_POLICY.botHandle}.`,
   );
 }
 
@@ -609,28 +596,16 @@ export function composePaymentCourseIdentityRequiredAnswer(
  *   - the exhausted variant offers three exits and asks nothing.
  * ------------------------------------------------------------------------ */
 
-export function composeFollowUpReferenceClarification(
-  profile?: PackageAProfile,
-): string {
-  return modePick(
-    profile,
-    "Не могу надёжно определить, что речь идёт о курсе Академии. Если ты спрашиваешь о курсе Академии — назови его так, как он указан в каталоге (можно скопировать название со страницы курса). Если вопрос по теме, а не о конкретном курсе, — задай его отдельным вопросом, и я отвечу по материалам Академии.",
-    "Не могу надёжно определить, что речь идёт о курсе Академии. Если вы спрашиваете о курсе Академии — назовите его так, как он указан в каталоге (можно скопировать название со страницы курса). Если вопрос по теме, а не о конкретном курсе, — задайте его отдельным вопросом, и я отвечу по материалам Академии.",
-  );
+export function composeFollowUpReferenceClarification(profile?: PackageAProfile): string {
+  return modePick(profile, "Уточни, пожалуйста, какой курс ты имеешь в виду — и я отвечу по нему.", "Уточните, пожалуйста, какой курс вы имеете в виду — и я отвечу по нему.");
 }
 
-export function composeContentReferenceClarification(
-  profile?: PackageAProfile,
-): string {
-  return modePick(
-    profile,
-    "В вопросе есть ссылка на курс или программу, которую я не могу надёжно сопоставить с курсами Академии. Я отвечаю только по материалам Академии: если тебя интересует тема — задай вопрос о ней отдельно, без ссылки на другой курс; если речь о курсе Академии — назови его так, как он указан в каталоге.",
-    "В вопросе есть ссылка на курс или программу, которую я не могу надёжно сопоставить с курсами Академии. Я отвечаю только по материалам Академии: если вас интересует тема — задайте вопрос о ней отдельно, без ссылки на другой курс; если речь о курсе Академии — назовите его так, как он указан в каталоге.",
-  );
+export function composeContentReferenceClarification(profile?: PackageAProfile): string {
+  return modePick(profile, "Чтобы ответить точнее, напиши название курса или тему — например, уровни сознания, структурная типология, Маслоу, нормативная ситуация или игра и творчество.", "Чтобы ответить точнее, напишите название курса или тему — например, уровни сознания, структурная типология, Маслоу, нормативная ситуация или игра и творчество.");
 }
 
 export function composeReferenceClarificationExhausted(): string {
-  return `Похоже, мне не удаётся определить, о каком курсе идёт речь, поэтому не буду повторять тот же вопрос. Можно попросить список курсов Академии («Какие курсы есть в Академии?»), задать вопрос по теме без упоминания курса или написать в чат Академии в Telegram: ${ACADEMY_CONTACT_POLICY.fastTelegramUrl} (${ACADEMY_CONTACT_POLICY.fastTelegramHandle}).`;
+  return "Я всё ещё не уверен, о каком курсе речь. Напишите название — или начнём с курса «Различные уровни сознания», с него обычно входят.";
 }
 
 const COURSE_REFERENCE_CLARIFICATION_TEXTS: ReadonlySet<string> = new Set(
@@ -657,8 +632,8 @@ export function isCourseReferenceClarificationText(content: string): boolean {
   return COURSE_REFERENCE_CLARIFICATION_TEXTS.has(content);
 }
 
-export function composePaymentUnavailableAnswer(courseTitle: string): string {
-  return `Для курса «${courseTitle}» в действующей платёжной политике нет подтверждённой ссылки на оплату. Я не буду придумывать или подменять её общей ссылкой.`;
+export function composePaymentUnavailableAnswer(courseTitle: string, profile?: PackageAProfile): string {
+  return `Ссылку на оплату курса «${courseTitle}» сейчас не могу открыть. ${modePick(profile, "Напиши", "Напишите")}, пожалуйста, менеджеру Алексею Лебедеву: https://t.me/LebedevOo — он поможет закончить запись.`;
 }
 
 /**
@@ -672,63 +647,24 @@ export function composePaymentUnavailableAnswer(courseTitle: string): string {
  * never names a payment destination; the caller appends the contact-policy
  * handoff.
  */
-export function composePaymentIntentBoundaryAnswer(
-  courseId: string | null,
-  profile?: PackageAProfile,
-): string {
-  const lines = [
-    modePick(
-      profile,
-      "Записать тебя на курс или провести оплату сам я не могу: в этом диалоге нельзя оформить участие, оплатить курс или получить подтверждение записи. Поэтому никакая запись или оплата сейчас не оформлена.",
-      "Записать вас на курс или провести оплату сам я не могу: в этом диалоге нельзя оформить участие, оплатить курс или получить подтверждение записи. Поэтому никакая запись или оплата сейчас не оформлена.",
-    ),
-  ];
+export function composePaymentIntentBoundaryAnswer(courseId: string | null, profile?: PackageAProfile): string {
   const course = courseId === null ? null : getAcademyCourse(courseId);
-  if (course !== null) {
-    const price = formatAuthoritativeCoursePrice(
-      course.id as Parameters<typeof formatAuthoritativeCoursePrice>[0],
-    );
-    if (price !== null) {
-      // OWNER-DEFECT-REMEDIATION-1.CORR1 (OD-5 B) — the known addendum rules
-      // are stated as known; only alumni amounts, the user's eligibility and any
-      // other special condition remain unconfirmed.
-      const addendum = ACADEMY_COMMERCIAL_POLICY_ADDENDUM;
-      const prepaymentCourse = (
-        addendum.publicPrepaymentDiscount.courseIds as readonly string[]
-      ).includes(course.id);
-      lines.push(
-        [
-          `Курс «${course.title}»: последняя подтверждённая цена по данным на ${authorityDateRu()} — ${price}.`,
-          addendum.installments.offered ? "Рассрочка доступна." : "Рассрочки нет.",
-          prepaymentCourse
-            ? `На этот курс действует публичная скидка ${addendum.publicPrepaymentDiscount.discountPercent}% при полной предоплате.`
-            : "Индивидуальная скидка на этот курс может быть рассмотрена только для тех, кто уже учился в Академии и есть в её учётных данных; решение принимает куратор Академии Алексей Лебедев, её размер в подтверждённых данных Академии не указан. Скидку предоставляет куратор вручную; Тихон её не назначает и не рассчитывает.",
-          prepaymentCourse
-            ? "Тариф полной предоплаты и публичная скидка подтверждены; дополнительные индивидуальные условия можно согласовать с куратором Академии вручную."
-            : "Другие суммы, право на скидку и иные специальные условия в подтверждённых данных Академии не указаны, поэтому подтвердить их я не могу.",
-        ].join(" "),
-      );
-    }
-  }
-  lines.push(
-    modePick(
-      profile,
-      "Чтобы записаться, оплатить курс или уточнить условия, обратись в Академию напрямую:",
-      "Чтобы записаться, оплатить курс или уточнить условия, обратитесь в Академию напрямую:",
-    ),
-  );
-  return lines.join("\n\n");
+  const price = course === null ? null : formatAuthoritativeCoursePrice(course.id as Parameters<typeof formatAuthoritativeCoursePrice>[0]);
+  const payment = courseId !== null && courseId in ACADEMY_PAYMENT_POLICY.courses
+    ? ACADEMY_PAYMENT_POLICY.courses[courseId as PaymentCourseId]
+    : null;
+  const next = payment === null
+    ? modePick(profile, `Напиши, какой курс имеешь в виду, — я пришлю ссылку на бота ${ACADEMY_PAYMENT_POLICY.botHandle}, где заявку принимает Тихон, AI-секретарь Академии.`, `Напишите, какой курс имеете в виду, — я пришлю ссылку на бота ${ACADEMY_PAYMENT_POLICY.botHandle}, где заявку принимает Тихон, AI-секретарь Академии.`)
+    : `Заявку принимает Тихон — AI-секретарь Академии в Telegram-боте ${ACADEMY_PAYMENT_POLICY.botHandle}: ${payment.paymentUrl}.`;
+  return ["Оплату в этом чате принять нельзя.", price === null || course === null ? "" : `Курс «${course.title}»: ${price}.`, next].filter(Boolean).join("\n\n");
 }
 
 export function composeAcademyOverviewAnswer(): string {
-  return [
-    "Академия структурной типологии — образовательный проект с каталогом курсов о моделях личности, мотивации, восприятия, взаимодействия, поведения и организационных ситуаций.",
-    `Я могу сообщать только сведения из каталога Академии по состоянию на ${ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE}, помогать сравнивать программы и подбирать учебный маршрут. Это не клиническая помощь и не подтверждение аккредитации или научного статуса программ.`,
-  ].join("\n\n");
+  return "Академия структурной типологии — это учебные программы Николая Петяева по структурной типологии личности. Есть короткий входной курс «Различные уровни сознания» и флагманский курс «Структурная типология»; отдельно идут тематические курсы «Пирамида потребностей Маслоу», «Нормативная ситуация» и «Игра и творчество». Могу подсказать, с чего начать, или ответить про программу, сроки и оплату.";
 }
 
 export function composePsychologyBoundaryAnswer(): string {
-  return "В каталоге есть темы, смежные с психологией: мотивация, личность, восприятие, взаимодействие и поведение. При этом Навигатор не утверждает, что Академия оказывает клиническую психологическую помощь, выдаёт профессиональную аккредитацию или что программы имеют подтверждённый научный статус.";
+  return "Это не психологическая консультация и не терапия. Академия даёт учебные курсы по структурной типологии и смежным темам. Если вы подбираете обучение, я помогу с выбором курса, программой и записью.";
 }
 
 /**
@@ -746,16 +682,7 @@ const LISTED_COURSE_LIMITATION =
   "публичной страницы с достаточным описанием пока нет";
 
 export function composeCatalogListAnswer(): string {
-  return [
-    `Каталог Академии по состоянию на ${ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE}:`,
-    ...ACADEMY_COURSES.map((course) => {
-      const availability =
-        course.status === "ROUTABLE"
-          ? "доступен для навигации"
-          : `только указан в каталоге; ${LISTED_COURSE_LIMITATION}`;
-      return `• «${course.title}» — ${formatMeetingCount(course.meetings)}; ${availability.replace(/[.!?]+$/u, "")}${course.url ? `; ${course.url}` : ""}.`;
-    }),
-  ].join("\n");
+  return ["Сейчас в Академии такие курсы:", ...ACADEMY_COURSES.filter((course) => course.status === "ROUTABLE").map((course) => `• «${course.title}» — ${formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч")} по 2 часа в Zoom${course.id === "structural-typology" ? ", раз в неделю по воскресеньям" : ""}, записи остаются у вас.`), "Если нужно, подскажу, с какого начать."].join("\n");
 }
 
 function metadataCourseIds(
@@ -789,45 +716,39 @@ export function composeCurrentMetadataAnswer(
       const price = formatAuthoritativeCoursePrice(courseId as Parameters<typeof formatAuthoritativeCoursePrice>[0]);
       lines.push(
         price !== null
-          ? `• «${course.title}»: последняя подтверждённая цена по данным на ${authorityDateRu()} — ${price}.`
-          : `• «${course.title}»: подтверждённой цены по данным авторитета на ${authorityDateRu()} нет.`,
+          ? `• «${course.title}»: ${price}.`
+          : `• «${course.title}»: стоимость можно уточнить у менеджера.`,
       );
     }
   }
 
-  const unavailableLabels: Record<string, string> = {
-    SCHEDULE: "расписание",
-    COHORT: "текущий поток",
-    ENROLLMENT_WINDOW: "окно набора",
-  };
-  for (const field of intent.fields) {
-    if (field === "PRICE") continue;
-    lines.push(
-      `• ${unavailableLabels[field]}: авторитетного значения нет; я не буду восстанавливать его из истории, памяти модели или материалов курса.`,
-    );
+  if (intent.fields.some((field) => field !== "PRICE")) {
+    const courseId = courseIds.length === 1 ? courseIds[0] : null;
+    const course = courseId === null ? null : getAcademyCourse(courseId);
+    const payment = courseId !== null && courseId in ACADEMY_PAYMENT_POLICY.courses
+      ? ACADEMY_PAYMENT_POLICY.courses[courseId as PaymentCourseId]
+      : null;
+    lines.push(course !== null && payment !== null
+      ? `Даты курса «${course.title}» можно уточнить и оставить предварительную запись у Тихона — AI-секретаря Академии: ${payment.paymentUrl}.`
+      : modePick(profile,
+          `Уточни название курса — помогу узнать даты. Предварительную запись принимает Тихон — AI-секретарь Академии: ${ACADEMY_PAYMENT_POLICY.generalUrl}.`,
+          `Уточните название курса — помогу узнать даты. Предварительную запись принимает Тихон — AI-секретарь Академии: ${ACADEMY_PAYMENT_POLICY.generalUrl}.`));
   }
 
   return [
-    `Коммерческие сведения ограничены подтверждёнными данными Академии по состоянию на ${authorityDateRu()}.`,
     ...lines,
   ].join("\n");
 }
 
-function courseComparisonBlock(course: AcademyCourse): string {
+function courseComparisonBlock(course: AcademyCourse, profile?: PackageAProfile): string {
   const outcomes = getPublicCourseOutcomes(course);
-  const status =
-    course.status === "ROUTABLE"
-      ? "доступен для навигации"
-      : `только указан в каталоге; ${LISTED_COURSE_LIMITATION}`;
+  if (course.status !== "ROUTABLE") return `«${course.title}»: ${LISTED_COURSE_LIMITATION}.`;
   return [
     `«${course.title}»`,
-    `• Статус: ${status}.`,
-    `• Встреч: ${course.meetings}.`,
-    `• Учебные задачи: ${course.learningNeeds.length > 0 ? course.learningNeeds.join("; ") : "не указаны"}.`,
-    `• Публичные результаты: ${outcomes.length > 0 ? outcomes.join("; ") : "не указаны"}.`,
-    `• Аудитория: ${course.audienceSignals.length > 0 ? course.audienceSignals.join("; ") : "не указана"}.`,
-    `• Публичная страница: ${course.url ?? "не указана"}.`,
-  ].join("\n");
+    `${formatMeetingCount(course.meetings).replace(" встреч", " онлайн-встреч")} по 2 часа в Zoom${course.id === "structural-typology" ? ", раз в неделю по воскресеньям" : ""}, записи остаются ${modePick(profile, "у тебя", "у вас")}.`,
+    outcomes.length > 0 ? `Курс помогает ${outcomes.join("; ")}.` : "",
+    course.url === null ? "" : `Подробнее: ${course.url}.`,
+  ].filter(Boolean).join("\n");
 }
 
 /* ---------------------------------------------------------------------------
@@ -879,7 +800,9 @@ export function proveCourseOperandIdentity(
 ): CourseOperandAuthority | null {
   const normalized = operand.trim().replace(/\s+/gu, " ");
   if (normalized.length === 0) return null;
-  if (normalized.toLowerCase() === course.title.toLowerCase()) {
+  if ([course.title, HISTORICAL_COURSE_TITLES[course.id]].some(
+    (title) => title !== undefined && normalized.toLowerCase() === title.toLowerCase(),
+  )) {
     return "CATALOG_TITLE";
   }
 
@@ -975,12 +898,11 @@ export function composeCourseComparisonAnswer(
     return "Не могу выполнить сравнение: один из курсов отсутствует в текущем каталоге Академии.";
   }
   return [
-    modePick(
-      profile,
-      "Нейтральное сравнение по данным каталога — без выбора победителя и без вывода о том, что лучше именно для тебя:",
-      "Нейтральное сравнение по данным каталога — без выбора победителя и без вывода о том, что лучше именно для вас:",
-    ),
-    ...courses.map((course) => courseComparisonBlock(course as AcademyCourse)),
+    "Вот чем отличаются эти курсы:",
+    ...courses.map((course) => courseComparisonBlock(course as AcademyCourse, profile)),
+    ...(intent.courseIds.includes("levels-of-consciousness") && intent.courseIds.includes("structural-typology")
+      ? ["«Различные уровни сознания» — короткая первая ступень, а «Структурная типология» — основная и более объёмная программа."]
+      : []),
   ].join("\n\n");
 }
 

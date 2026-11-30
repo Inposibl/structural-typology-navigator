@@ -263,8 +263,8 @@ test("R04: changing TY to VY keeps the business state and re-voices later replie
 
   // Deterministic public answers follow the same stored mode.
   const oos = composeNavigatorOutOfScopeAnswer(switched.profile);
-  assert.match(oos, /Так вы получите/u);
-  assert.doesNotMatch(oos, /Так ты получишь/u);
+  assert.match(oos, /Спросите,/u);
+  assert.doesNotMatch(oos, /Спроси,/u);
 });
 
 test("R05: changing VY to TY re-voices later replies without restarting the session", async () => {
@@ -308,8 +308,8 @@ test("R05: changing VY to TY re-voices later replies without restarting the sess
   );
 
   const oos = composeNavigatorOutOfScopeAnswer(switched.profile);
-  assert.match(oos, /Так ты получишь/u);
-  assert.doesNotMatch(oos, /Так вы получите/u);
+  assert.match(oos, /Спроси,/u);
+  assert.doesNotMatch(oos, /Спросите,/u);
   assert.ok(result.message.length > 0);
 });
 
@@ -339,9 +339,9 @@ test("R26: the final OOS answer uses the selected TY mode and leaks no internal 
   });
 
   assert.equal(result.conversationAct.state, "OUT_OF_SCOPE");
-  assert.match(result.message, /вне функции Навигатора/u);
-  assert.match(result.message, /Так ты получишь/u);
-  assert.doesNotMatch(result.message, /Так вы получите|(?<![а-яё])вам(?![а-яё])|(?<![а-яё])вас(?![а-яё])/iu);
+  assert.match(result.message, /вне моей темы/u);
+  assert.match(result.message, /Спроси,/u);
+  assert.doesNotMatch(result.message, /Спросите,|(?<![а-яё])вам(?![а-яё])|(?<![а-яё])вас(?![а-яё])/iu);
   assert.doesNotMatch(result.message, /OUT_OF_SCOPE|NO_MATCH|RPC_ERROR/u);
 });
 
@@ -736,8 +736,8 @@ test("A03: no deterministic public answer addresses a TY session in VY form", ()
       "payment change confirmation",
       composePaymentCourseChangeConfirmationAnswer("Курс А", "Курс Б", IVAN_TY),
     ],
-    ["payment change declined", composePaymentCourseChangeDeclinedAnswer("Курс А")],
-    ["payment unavailable", composePaymentUnavailableAnswer("Курс А")],
+    ["payment change declined", composePaymentCourseChangeDeclinedAnswer("Курс А", IVAN_TY)],
+    ["payment unavailable", composePaymentUnavailableAnswer("Курс А", IVAN_TY)],
     ["out of scope", composeNavigatorOutOfScopeAnswer(IVAN_TY)],
     [
       "price clarification",

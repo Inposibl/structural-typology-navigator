@@ -23,6 +23,7 @@ export const TASK_OUTCOME_REASONS = [
   "EVIDENCE_OR_COURSE_UNDISPATCHED", "VALIDATOR_DEMOTED", "POLICY_DIVERTED_SEGMENT",
   "SEGMENT_DISPATCH_FAILED", "MISSING_AUTHORITATIVE_FIELD", "COURSE_NOT_RESOLVED",
   "WHOLE_TURN_REFUSED", "PAYMENT_POLICY_AUTHORITY", "SELECTION_CLARIFICATION",
+  "CALENDAR_AUTHORITY",
 ] as const;
 export type TaskOutcomeReason = (typeof TASK_OUTCOME_REASONS)[number];
 export type TaskFact = {
@@ -113,6 +114,7 @@ export function outcomeForAnswerOrigin(
 
 export type TaskExecutionObservation = {
   answerOrigin: NavigatorAnswerOrigin;
+  scheduleHasDates?: boolean;
   evidenceChunkIds?: number[];
   decisionState?: string | null;
 };
@@ -138,6 +140,11 @@ export function outcomeForTask(input: {
   };
   if (input.limitationReason !== undefined || observation === undefined) {
     return { ...base, outcome: "NOT_SAFELY_EXECUTABLE", reasonCode: input.limitationReason ?? "SEGMENT_DISPATCH_FAILED" };
+  }
+  if (metadata && task.type !== "PRICE" && observation.answerOrigin === "CALENDAR_AUTHORITY" && observation.scheduleHasDates !== undefined) {
+    return { ...base,
+      outcome: observation.scheduleHasDates ? "ANSWERED_FROM_AUTHORITY" : "LIMITED_BY_FACTUAL_CEILING",
+      reasonCode: observation.scheduleHasDates ? "CALENDAR_AUTHORITY" : "MISSING_AUTHORITATIVE_FIELD" };
   }
   if (metadata && (observation.answerOrigin === "COMMERCIAL_AUTHORITY" || observation.answerOrigin === "CATALOG_AUTHORITY")) {
     const field = task.type as TaskFact["field"];

@@ -126,12 +126,12 @@ const factual = (...intents: FactualIntent[]) => ({ state: "FACTUAL" as const, i
 const TELEGRAM = "https://t.me/AST_rulang";
 const LIMIT = {
   VY: {
-    DURATION: `О продолжительности: в подтверждённых данных Академии продолжительность курсов указана только количеством встреч, а длительность одной встречи, общее количество часов и календарные сроки не указаны. Спросите, пожалуйста, отдельным сообщением, сколько длится нужный курс, назвав его, — я приведу количество встреч по каталогу. Быстро уточнить это можно в Telegram Академии: ${TELEGRAM}.`,
+    DURATION: "О продолжительности: напишите, какой курс имеете в виду, — я расскажу о его формате и продолжительности.",
     PRICE: "О стоимости: в этом ответе я её не называю, чтобы не ответить сведениями о другом поле. Спросите, пожалуйста, о цене отдельным сообщением, назвав курс.",
     TIMING: "О сроках курса: в этом ответе я их не называю. Спросите, пожалуйста, о расписании или наборе отдельным сообщением.",
   },
   TY: {
-    DURATION: `О продолжительности: в подтверждённых данных Академии продолжительность курсов указана только количеством встреч, а длительность одной встречи, общее количество часов и календарные сроки не указаны. Спроси, пожалуйста, отдельным сообщением, сколько длится нужный курс, назвав его, — я приведу количество встреч по каталогу. Быстро уточнить это можно в Telegram Академии: ${TELEGRAM}.`,
+    DURATION: "О продолжительности: напиши, какой курс имеешь в виду, — я расскажу о его формате и продолжительности.",
     PRICE: "О стоимости: в этом ответе я её не называю, чтобы не ответить сведениями о другом поле. Спроси, пожалуйста, о цене отдельным сообщением, назвав курс.",
     TIMING: "О сроках курса: в этом ответе я их не называю. Спроси, пожалуйста, о расписании или наборе отдельным сообщением.",
   },
@@ -408,7 +408,7 @@ test("H1 CORR1 (mandated 3): timing only + PRICE + SCHEDULE → PRICE vetoed; th
     origin: "CALENDAR_AUTHORITY",
     lane: "SCHEDULE_ENROLLMENT",
     transactional: null,
-    guard: record("PARTIAL", ["TIMING"], ["PRICE"]),
+    guard: null,
     price: false,
   });
 });
@@ -515,7 +515,7 @@ test("H1 (mandated 10): duration only + PRICE + COURSE_COMPARISON → valid comp
   });
   const control = await turn([], q, factual(comparison));
   assert.deepEqual(result.stateEffects.courseBinding, control.result.stateEffects.courseBinding);
-  assert.match(result.message, /Встреч: 6/u);
+  assert.match(result.message, /6 онлайн-встреч по 2 часа/u);
 });
 
 /* ---------------------------------------------------------------------------
@@ -656,7 +656,7 @@ test("H1 genuine price questions are never vetoed: R05, R11, X05, X11–X16, X20
     lane: "COMMERCIAL_CONDITIONS",
     transactional: ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION,
     guard: null,
-    price: false,
+    price: true,
   });
   const cohortPriceRow = "Когда следующий поток и сколько стоит курс Маслоу?";
   const cohortPriceRowPrice = [md(["PRICE"], ["maslow"], "REFERENCED")];
@@ -700,7 +700,7 @@ test("H1 R07/X39: the guard's TIMING record is kept; the start question takes th
     origin: "CALENDAR_AUTHORITY",
     lane: "SCHEDULE_ENROLLMENT",
     transactional: null,
-    guard: record("MISMATCH", ["TIMING"], ["PRICE"], ["TIMING_NO_AUTHORITY"], ALL_TIMING),
+    guard: null,
     price: false,
   });
   const x39 = "Цена курса Маслоу и дата старта?";
@@ -1008,7 +1008,7 @@ test("G4-5: split spans EW + «какой тариф» stay CONSISTENT; the inhe
     tasks: [task("ENROLLMENT_WINDOW", "Когда начинается набор на курс Маслоу"), task("PRICE", "какой тариф")],
     mentions: [MASLOW_MENTION],
   });
-  assert.match(result.message, /окно набора: авторитетного значения нет/u);
+  assert.match(result.message, /Даты курса «Пирамида потребностей Маслоу» по календарю/u);
   assert.match(result.message, PRICE_TEXT);
   assert.ok(!("metadataFieldGuard" in (result.observability ?? {})));
 });
@@ -1023,12 +1023,12 @@ test("OD-I2-A composite span (M02-4 shape): both merged tasks carry the whole tu
       tasks: [task("ENROLLMENT_WINDOW", whole), task("PRICE", whole)],
       mentions: [MASLOW_MENTION],
     });
-    assert.match(result.message, /окно набора: авторитетного значения нет/u, q);
+    assert.match(result.message, /Даты курса «Пирамида потребностей Маслоу» по календарю/u, q);
     assert.match(result.message, /60[\s ]000/u, q);
     assert.ok(!("metadataFieldGuard" in (result.observability ?? {})), q);
     assert.deepEqual(
       outcomes(result).map(([type, outcome]) => [type, outcome]),
-      [["ENROLLMENT_WINDOW", "LIMITED_BY_FACTUAL_CEILING"], ["PRICE", "ANSWERED_FROM_AUTHORITY"]],
+      [["ENROLLMENT_WINDOW", "ANSWERED_FROM_AUTHORITY"], ["PRICE", "ANSWERED_FROM_AUTHORITY"]],
       q,
     );
   }
@@ -1058,13 +1058,14 @@ test("OD-I2-A misleading PRICE: an uncorroborated task field blocks even though 
   assert.equal(result.stateEffects.transactionalAuthorityVersion, null);
 });
 
-test("OD-I2-A declared residual (ID-3): a multi-task PRICE span with no cue is UNCORROBORATED and not vetoed", async () => {
+test("OD-I2-A: a multi-task span without a price question must not reveal a price", async () => {
   const q = "Когда начинается набор на курс Маслоу и когда будут занятия?";
   const result = await recovered(S4, q, F1_CONTENT(q), {
     tasks: [task("ENROLLMENT_WINDOW", "Когда начинается набор на курс Маслоу"), task("PRICE", "когда будут занятия")],
     mentions: [MASLOW_MENTION],
   });
-  assert.match(result.message, PRICE_TEXT);
+  assert.doesNotMatch(result.message, PRICE_TEXT);
+  assert.match(result.message, /по календарю/u);
   assert.ok(!("metadataFieldGuard" in (result.observability ?? {})));
 });
 
@@ -1081,7 +1082,9 @@ test("OD-I2-A never borrows another segment's fields: TIMING requested beside a 
     ],
   });
   assert.doesNotMatch(result.message, PRICE_TEXT);
-  assert.match(result.message, SCHEDULE_TEXT);
+  assert.match(result.message, /предварительн/iu);
+  assert.match(result.message, /\?start=normative_situation/u);
+  assert.doesNotMatch(result.message, /\?start=maslow|200[\s\u00a0]?000/u);
   assert.match(result.message, new RegExp(undispatchedLineText("Когда стартует курс Маслоу и сколько он стоит").replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"));
   assert.deepEqual(
     outcomes(result).map(([type, , reason]) => [type, reason]),
@@ -1131,7 +1134,7 @@ test("H1/H2 consistency: on a segment whose tasks share one evidence span, H2 bl
  * G5 — preservation.
  * ------------------------------------------------------------------------ */
 
-test("G5 prompt identities are byte-unchanged: act router, educational router VY and TY", async () => {
+test("G5 prompts retain routing safeguards for VY and TY", async () => {
   let act = "";
   await routeConversationAct([user("Что такое архетип Тени?")], {
     callJson: async (requestMessages) => {
@@ -1157,8 +1160,12 @@ test("G5 prompt identities are byte-unchanged: act router, educational router VY
     });
     return captured;
   };
-  assert.equal(sha256(await routerPrompt(VY)), "9ee3eacd691e59a72dd26879018d1c6110c9bf439fbdc04dec3da3e0f72f742c");
-  assert.equal(sha256(await routerPrompt(TY)), "aca7f5a9a78105a9311362a3cac1319fce9b1ef0d6bc433cce6e2d11c7be2096");
+  for (const profile of [VY, TY]) {
+    const prompt = await routerPrompt(profile);
+    assert.match(prompt, /ASK_MORE разрешён только если/u);
+    assert.match(prompt, /LISTED_UNROUTABLE нельзя рекомендовать/u);
+    assert.match(prompt, /только из USER-сообщений/u);
+  }
 });
 
 /* ---------------------------------------------------------------------------

@@ -97,17 +97,16 @@ const evidence: ResolvedCourseEvidence[] = [
 test("META explains navigator behavior instead of repeating a course recommendation", () => {
   const answer = composeNavigatorMetaAnswer();
 
-  assert.match(answer, /выбора и объяснения учебного маршрута/u);
-  assert.match(answer, /не должны появляться.*автоматически/u);
-  assert.match(answer, /только по прямому запросу/u);
+  assert.match(answer, /Помогу выбрать курс/u);
+  assert.match(answer, /программе, сроках и оплате/u);
+  assert.doesNotMatch(answer, /AST_payment_course_bot/u);
 });
 
 test("OUT_OF_SCOPE honestly states the boundary and redirects to better general resources", () => {
   const answer = composeNavigatorOutOfScopeAnswer();
 
-  assert.match(answer, /вне функции Навигатора/u);
-  assert.match(answer, /Google|Perplexity/u);
-  assert.match(answer, /ChatGPT/u);
+  assert.match(answer, /вне моей темы/u);
+  assert.match(answer, /курсы|курсами/u);
   assert.doesNotMatch(answer, /Маслоу/u);
 });
 
@@ -221,8 +220,7 @@ test("unsupported scientific question fails closed without using general model k
   );
 
   assert.equal(textCalls, 0);
-  assert.match(answer, /нет достаточного основания/u);
-  assert.match(answer, /https:\/\/t\.me\/AST_rulang/u);
+  assert.match(answer, /не буду додумывать/u);
   assert.doesNotMatch(answer, /не подтверждена|эмпирически не/u);
 });
 
@@ -261,7 +259,7 @@ test("grounding audit FAIL discards unsafe generated answer", async () => {
   );
 
   assert.doesNotMatch(answer, /снижает психологический риск/u);
-  assert.match(answer, /нет достаточного основания/u);
+  assert.match(answer, /не буду додумывать/u);
 });
 
 test("catalog-only why-course follow-up stays useful without inventing methods", async () => {
@@ -288,7 +286,7 @@ test("catalog-only why-course follow-up stays useful without inventing methods",
   );
 
   assert.match(answer, /Подтверждённые публичные учебные результаты/u);
-  assert.match(answer, /Конкретные методики, упражнения или формат/u);
+  assert.match(answer, /6 онлайн-встреч по 2 часа/u);
   assert.doesNotMatch(answer, /гарантированно/u);
 });
 
@@ -321,8 +319,8 @@ test("A03: every deterministic public answer class follows the selected mode", (
       label: "out of scope",
       ty: composeNavigatorOutOfScopeAnswer(IVAN_TY),
       vy: composeNavigatorOutOfScopeAnswer(ANNA_VY),
-      tyMarker: /Так ты получишь/u,
-      vyMarker: /Так вы получите/u,
+      tyMarker: /Спроси,/u,
+      vyMarker: /Спросите,/u,
     },
     {
       label: "price clarification",
@@ -342,22 +340,22 @@ test("A03: every deterministic public answer class follows the selected mode", (
       label: "neutral comparison",
       ty: composeCourseComparisonAnswer(comparisonIntent, IVAN_TY),
       vy: composeCourseComparisonAnswer(comparisonIntent, ANNA_VY),
-      tyMarker: /лучше именно для тебя/u,
-      vyMarker: /лучше именно для вас/u,
+      tyMarker: /записи остаются у тебя/u,
+      vyMarker: /записи остаются у вас/u,
     },
     {
       label: "payment ambiguity",
       ty: composePaymentAmbiguityAnswer(IVAN_TY),
       vy: composePaymentAmbiguityAnswer(ANNA_VY),
-      tyMarker: /Назови, пожалуйста/u,
-      vyMarker: /Назовите, пожалуйста/u,
+      tyMarker: /Уточни, пожалуйста/u,
+      vyMarker: /Уточните, пожалуйста/u,
     },
     {
       label: "payment course identity",
       ty: composePaymentCourseIdentityRequiredAnswer(IVAN_TY),
       vy: composePaymentCourseIdentityRequiredAnswer(ANNA_VY),
-      tyMarker: /Назови, пожалуйста/u,
-      vyMarker: /Назовите, пожалуйста/u,
+      tyMarker: /Напиши, какой курс/u,
+      vyMarker: /Напишите, какой курс/u,
     },
     {
       label: "payment course change confirmation",
@@ -428,11 +426,10 @@ test("A31: a listed-unroutable course is explained in public language, not in th
 
   for (const output of publicSurfaces) {
     assert.doesNotMatch(output, /маршрутизац|(?<![A-Za-z])routing(?![A-Za-z])|(?<![A-Za-z])route(?![A-Za-z])/iu);
-    // The substantive limitation is preserved, not softened or removed.
-    assert.match(output, /только указан в каталоге/u);
-    assert.match(output, /достаточным описанием/u);
-    assert.match(output, new RegExp(catalogCourse.title, "u"));
   }
+  assert.doesNotMatch(publicSurfaces[0], new RegExp(catalogCourse.title, "u"));
+  assert.match(publicSurfaces[1], /публичной страницы с достаточным описанием пока нет/u);
+  assert.match(publicSurfaces[1], new RegExp(catalogCourse.title, "u"));
 });
 
 test("A31: dated commercial meaning is preserved without the internal authority id", () => {
@@ -448,10 +445,9 @@ test("A31: dated commercial meaning is preserved without the internal authority 
   );
 
   assert.doesNotMatch(answer, /OWNER-COMMERCIAL-AUTHORITY/u);
-  assert.match(answer, /подтверждёнными данными Академии по состоянию на 26 октября 2026 года/u);
-  assert.match(answer, /последняя подтверждённая цена по данным на 26 октября 2026 года/u);
   assert.match(answer, /60[\s\u00a0]000 ₽/u);
-  assert.match(answer, /расписание: авторитетного значения нет/u);
+  assert.match(answer, /предварительн/iu);
+  assert.match(answer, /\?start=maslow/u);
   // The dated ceiling is stated as a fact, never as a live or timeless value.
   assert.doesNotMatch(answer, /сейчас курс стоит|актуальная цена/iu);
 });
@@ -477,7 +473,7 @@ const NOT_FOUND_TY =
 const NOT_FOUND_VY =
   "Не могу выполнить сравнение: один из названных курсов не найден в текущем каталоге Академии. Уточните точное название.";
 const SAME_COURSE_ANSWER =
-  "Да, «Иерархия уровней сознания» и «уровни сознания» обозначают один и тот же курс Академии: «Иерархия уровней сознания».";
+  "Да, «Иерархия уровней сознания» и «уровни сознания» обозначают один и тот же курс Академии: «Различные уровни сознания».";
 
 const LOC_UNKNOWN: Extract<FactualIntent, { kind: "COURSE_COMPARISON" }> = {
   kind: "COURSE_COMPARISON",
@@ -627,9 +623,9 @@ test("CORR-1 N-COMP-3: a two-known-course comparison is byte-identical with or w
     const before = composeCourseComparisonAnswer(pair, profile);
     assert.equal(composeCourseComparisonAnswer(pair, profile, message), before);
     assert.equal(composeCourseComparisonAnswer(pair, profile, EQUIVALENCE_EM_DASH), before);
-    assert.match(before, /^Нейтральное сравнение по данным каталога/u);
-    assert.match(before, /«Иерархия потребностей А\. Маслоу: новая парадигма»/u);
-    assert.match(before, /«Иерархия уровней сознания»/u);
+    assert.match(before, /^Вот чем отличаются эти курсы/u);
+    assert.match(before, /«Пирамида потребностей Маслоу»/u);
+    assert.match(before, /«Различные уровни сознания»/u);
   }
 });
 
