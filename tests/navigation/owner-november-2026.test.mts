@@ -66,7 +66,7 @@ test('starting advice gives a specific first step without a model call', async (
 test('mixed price and dates answers both from their sources', async () => {
   const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
   const result = await orchestrateNavigatorResponse([{ role: 'user', content: 'Сколько стоит курс Маслоу и когда старт?' }], {
-    dependencies: { classifyAct: async () => { throw new Error('model must not be needed'); }, readCalendar: async () => empty },
+    dependencies: { classifyAct: async () => ({ state: 'FACTUAL', intents: [{ kind: 'CURRENT_METADATA', courseIds: ['maslow'], fields: ['PRICE', 'COHORT'], scope: 'REFERENCED' }] }), readCalendar: async () => empty },
   });
   assert.match(result.message, /60[\s\u00a0]000/u);
   assert.match(result.message, /предварительн/iu);
@@ -80,4 +80,39 @@ test('a rejected course mention does not trigger the calendar shortcut', async (
     dependencies: { classifyAct: async () => ({ state: 'OUT_OF_SCOPE' }), readCalendar: async () => { reads++; return empty; } },
   });
   assert.equal(reads, 0);
+});
+
+test('recovered reversed price and enrollment retain the selected play course', async () => {
+  const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
+  const { ConversationActDecisionValidationError } = await import('../../src/lib/navigation/conversation-act-router.ts');
+  const { createInitialConversationState } = await import('../../src/lib/navigation/conversation-state.ts');
+  const content = 'Сколько стоит этот курс? Когда будет набор? IV1конец';
+  const result = await orchestrateNavigatorResponse([{ role: 'user', content }], {
+    conversationState: { ...createInitialConversationState(Date.now()), courseMatch: 'MATCHED', selectedCourseId: 'play-and-creativity', deferredRequest: 'Вернитесь к этому вопросу позже' },
+    dependencies: {
+      classifyAct: async () => { throw new ConversationActDecisionValidationError('COURSE_CONTENT cannot be used once a catalog course is present in the conversation.'); },
+      extractPlan: async () => ({ tasks: [
+        { type: 'ENROLLMENT_WINDOW', courseIds: [], evidence: 'Когда будет набор?', role: 'ACTIVE' },
+        { type: 'PRICE', courseIds: [], evidence: 'Сколько стоит этот курс', role: 'ACTIVE' },
+      ], mentions: [] }),
+      readCalendar: async () => empty,
+    },
+  });
+  assert.match(result.message, /60[\s\u00a0]000/u);
+  assert.match(result.message, /start=play_and_creativity/u);
+  assert.doesNotMatch(result.message, /07\.02\.2027|structural_typology/u);
+});
+
+test('flagship checks the live sixth stream and falls back on conflicting dates', async () => {
+  const { orchestrateNavigatorResponse } = await import('../../src/lib/navigation/orchestrate-navigation.ts');
+  const dates = ['2027-02-07','2027-02-14','2027-02-21','2027-02-28','2027-03-07','2027-03-14','2027-03-21','2027-03-28','2027-04-04','2027-04-11','2027-04-18','2027-04-25','2027-05-02','2027-05-08','2027-05-16','2027-05-23','2027-05-30','2027-06-06','2027-06-13','2027-06-20','2027-06-27','2027-07-04','2027-07-11','2027-07-18','2027-07-25'];
+  for (const published of [dates, [...dates.slice(0, -1), '2027-07-26'], []]) {
+    let reads = 0;
+    const result = await orchestrateNavigatorResponse([{ role: 'user', content: 'Какие даты занятий флагманского курса?' }], {
+      dependencies: { readCalendar: async () => { reads++; return { ...empty, sessions: published.map(date => ({ courseId: 'structural-typology' as const, cohortLabel: 'шестой поток', date })) }; } },
+    });
+    assert.equal(reads, 1);
+    for (const date of dates) { const [y,m,d] = date.split('-'); assert.ok(result.message.includes(`${d}.${m}.${y}`), date); }
+    assert.doesNotMatch(result.message, /26\.07\.2027/u);
+  }
 });

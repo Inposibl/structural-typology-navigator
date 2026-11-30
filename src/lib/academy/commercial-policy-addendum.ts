@@ -19,7 +19,7 @@ export const ACADEMY_COMMERCIAL_POLICY_ADDENDUM = {
   supersedes: "OWNER-COMMERCIAL-POLICY-ADDENDUM-2026-10-24",
   supplements: ACADEMY_COMMERCIAL_AUTHORITY_ID,
   valueSourceClass: "OWNER_DECISION",
-  installments: { offered: true },
+  installments: { offered: false },
   paymentInParts: {
     courseId: "structural-typology",
     firstPaymentDeadline: "2027-02-06",

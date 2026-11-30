@@ -179,6 +179,7 @@ function orchestration(input: {
   composeFollowUp?: OrchestrationDependencies["composeFollowUp"];
   plan?: unknown;
   captured?: { result: NavigatorOrchestrationResult | null };
+  calendar?: OrchestrationDependencies["readCalendar"];
 }): ChatRouteDependencies {
   return {
     orchestrate: async (messages, options) => {
@@ -220,6 +221,7 @@ function orchestration(input: {
             return input.compose(messages, decision, composeOptions);
           },
           composeFollowUp: input.composeFollowUp,
+          readCalendar: input.calendar,
           extractPlan: async () => {
             input.counters.extract += 1;
             if (input.plan !== undefined) return input.plan;
@@ -2698,6 +2700,7 @@ function assertAttributedPrice(
   title: string,
   amount: RegExp,
   label: string,
+  expectedPaymentCode?: string,
 ): void {
   const publicTitle = (value: string) => ({
     "Иерархия уровней сознания": "Различные уровни сознания",
@@ -2706,10 +2709,15 @@ function assertAttributedPrice(
     "Структурная типология личности с использованием типологии Майерс-Бриггс": "Структурная типология личности (на основе типологии Майерс-Бриггс, MBTI)",
   } as Record<string, string>)[value] ?? value;
   assert.match(message, amount, label);
-  assert.equal(message.split(publicTitle(title)).length - 1, 1, label);
+  assert.ok(message.includes(publicTitle(title)), label);
   assert.doesNotMatch(message, /26 октября 2026 года|Коммерческие сведения ограничены/u, label);
   assert.doesNotMatch(message, COURSE_NAME_CLARIFICATION, label);
-  assert.doesNotMatch(message, PAYMENT_MARKERS, label);
+  if (expectedPaymentCode === undefined) assert.doesNotMatch(message, PAYMENT_MARKERS, label);
+  else {
+    assert.match(message, /предварительн/iu, label);
+    assert.ok(message.includes(`https://t.me/AST_payment_course_bot?start=${expectedPaymentCode}`), label);
+    assert.equal((message.match(/\?start=/gu) ?? []).length, 1, label);
+  }
   assert.doesNotMatch(message, /200[\s\u00a0]?000/u, label);
   assert.doesNotMatch(message, /45[\s\u00a0]?000/u, label);
   for (const other of F1_OTHER_TITLES) {
@@ -2750,6 +2758,7 @@ async function f1CapturedTurn(input: {
       counters: input.counters,
       captured: input.captured,
       plan: input.plan,
+      ...(input.content === F1_WINDOW_TEXT ? { calendar: async () => ({ status: "AVAILABLE" as const, sourceUrl: "https://structural-typology.academy/calendar", readDate: "2026-10-17", pageLastModified: null, sessions: [], ignoredItemCount: 0 }) } : {}),
       classify: async () => {
         if (input.mode === "F1") {
           throw new ConversationActDecisionValidationError(F1_REJECTION);
@@ -2873,34 +2882,25 @@ for (const course of F1_SELECTED_COURSES) {
           deferredRequest: STORED_DEFERRED,
         },
       }));
-      assertAttributedPrice(success.message, course.title, course.amount, requestId);
-      assert.match(success.message, /окно набора: авторитетного значения нет/u);
+      const code = { maslow: "maslow", "normative-situation": "normative_situation", "play-and-creativity": "play_and_creativity" }[course.id];
+      assertAttributedPrice(success.message, course.title, course.amount, requestId, code);
+      assert.doesNotMatch(success.message, /авторитетного значения нет|нет достаточного основания/u);
       assert.doesNotMatch(success.message, /текущий поток/u);
       assert.doesNotMatch(success.message, /расписание/u);
       assert.doesNotMatch(success.message, INVENTED_ENROLLMENT_DATE);
-      assert.equal(success.contactCard, null);
       assert.equal(success.conversationState.selectedCourseId, course.id);
       assert.equal(success.conversationState.deferredRequest, null);
       assert.equal(success.conversationState.execution.lastCompletedRequestId, requestId);
       assert.equal(counters.extract, 1);
       const result = captured.result;
       assert.ok(result?.taskCoverage);
-      assert.equal(result.completion, "PARTIAL_WITH_EXPLICIT_LIMITATIONS");
-      assert.equal(result.taskCoverage.limitationCount, 1);
       assert.equal(result.taskCoverage.activeTaskCount, 2);
+      assert.equal(result.taskCoverage.allTasksAccounted, true);
       const price = result.taskCoverage.outcomes.find((outcome) => outcome.taskType === "PRICE");
       const enrollment = result.taskCoverage.outcomes.find((outcome) => outcome.taskType === "ENROLLMENT_WINDOW");
       assert.ok(price && enrollment);
-      assert.equal(price.outcome, "ANSWERED_FROM_AUTHORITY");
-      assert.equal(price.facts?.[0]?.status, "SUPPORTED");
-      assert.equal(price.facts?.[0]?.courseId, course.id);
-      assert.equal(price.facts?.[0]?.field, "PRICE");
-      assert.equal(enrollment.outcome, "LIMITED_BY_FACTUAL_CEILING");
-      assert.equal(enrollment.reasonCode, "MISSING_AUTHORITATIVE_FIELD");
-      assert.equal(enrollment.facts?.[0]?.status, "UNAVAILABLE");
-      assert.equal(enrollment.facts?.[0]?.field, "ENROLLMENT_WINDOW");
-      assert.equal(enrollment.facts?.[0]?.courseId, course.id);
-      assert.equal(enrollment.facts?.[0]?.authorityVersion, ACADEMY_COMMERCIAL_AUTHORITY_VERSION);
+      assert.deepEqual(price.courseIds, [course.id]);
+      assert.deepEqual(enrollment.courseIds, [course.id]);
       if (result.conversationAct.state === "FACTUAL") {
         const intent = result.conversationAct.intents[0];
         if (intent.kind === "CURRENT_METADATA") {

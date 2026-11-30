@@ -1624,6 +1624,7 @@ async function orchestrateNavigatorTurn(
     dateCourseId !== null &&
     getAcademyCourse(dateCourseId)?.status === "ROUTABLE" &&
     !/(?:не\s+(?:нужен|нужна|интересует|выбрал)|передумал|вместо|коллега|спросил|заодно|а\s+еще|а\s+ещё|что\s+входит|какие\s+модули|чему\s+учат)/iu.test(query) &&
+    !/(?:,|\sи\s+(?:когда|каков|какой|сколько|как|что|будут|заодно))/iu.test(query.replace(/Майерс-Бриггс,\s*MBTI/iu, "Майерс-Бриггс MBTI")) &&
     !/(?:[?!]\s*\S|\.\s+\S)/u.test(query) &&
     !hasEnrollmentPaymentIntent(query) &&
     options.conversationState?.pendingConfirmation == null &&
@@ -1733,11 +1734,14 @@ async function orchestrateNavigatorTurn(
   // catalogue duration text or a closed limitation, and never PRICE. The
   // validated act stays the audit record; the payment decision above is
   // unchanged.
+  const mergedRecoveryMetadata = recovery === null && conversationAct.state === "FACTUAL" &&
+    conversationAct.intents.some((intent) => intent.kind === "CURRENT_METADATA" && intent.fields.length > 1);
+  const metadataMessages = mergedRecoveryMetadata ? paymentMessages : messages;
   const metadataGuardAssessment = conversationAct.state === "FACTUAL"
     ? assessMetadataFieldConsistency({
         intents: conversationAct.intents,
-        text: query,
-        messages,
+        text: lastUserMessage(metadataMessages),
+        messages: metadataMessages,
         selectedCourseId: options.conversationState?.selectedCourseId ?? null,
         profile: options.profile,
         admittedTimingFields: admittedTimingMetadataFields(),
@@ -2041,7 +2045,7 @@ async function orchestrateNavigatorTurn(
   // installment stems the service lane answers). A nested ARM-B recovery
   // segment (null recovery controller) keeps its accepted per-task FACTUAL
   // contract: there the plan, not this lane, owns the mixed request.
-  const detectedService = detectServiceRequest(query);
+  const detectedService = detectServiceRequest(mergedRecoveryMetadata ? lastUserMessage(paymentMessages) : query);
   const rejectedCourseDate = detectedService === "SCHEDULE_ENROLLMENT" &&
     /(?:не\s+(?:нужен|нужна|интересует|выбрал)|передумал|вместо|коллега|спросил)/iu.test(query);
   const serviceRequest: ServiceRequestKind | null = !rejectedCourseDate && (
@@ -2054,14 +2058,17 @@ async function orchestrateNavigatorTurn(
       : null;
   if (serviceRequest !== null) {
     const serviceAct: ConversationActDecision = { state: "NAVIGATE" };
-    const factualBeside = factualIntentsBesideServiceRequest(factualIntents, query);
+    // Recovery dispatches a scoped fragment, but a merged metadata intent can
+    // also answer another clause from the original message.
+    const serviceQuery = recovery === null ? lastUserMessage(paymentMessages) : query;
+    const factualBeside = factualIntentsBesideServiceRequest(factualIntents, serviceQuery);
     const guardLimitationDispositions = (metadataGuard?.dispositions ?? []).filter(
       (disposition) => disposition.startsWith("LIMITATION_"),
     );
     const factualLimitations = (metadataGuard?.limitations ?? []).filter(
       (_, index) =>
         guardLimitationDispositions[index] !== "LIMITATION_TIMING" &&
-        (guardLimitationDispositions[index] !== "LIMITATION_PRICE" || asksExplicitPrice(query)),
+        (guardLimitationDispositions[index] !== "LIMITATION_PRICE" || asksExplicitPrice(serviceQuery)),
     );
     const factualLead: string[] = conversationAct.state !== "FACTUAL"
       ? []
@@ -2139,7 +2146,9 @@ async function orchestrateNavigatorTurn(
         ? references.courseIds[0]
         : references.kind === "ZERO" && uniqueFactualScheduleIds.length === 1 && getAcademyCourse(uniqueFactualScheduleIds[0])?.status === "ROUTABLE"
           ? uniqueFactualScheduleIds[0]
-          : null;
+          : references.kind === "ZERO" && uniqueFactualScheduleIds.length === 0 && storedState?.courseMatch === "MATCHED" && storedState.staleReference == null && getAcademyCourse(storedState.selectedCourseId ?? "")?.status === "ROUTABLE"
+            ? storedState.selectedCourseId as AcademyCourseId
+            : null;
     const calendar = await readCalendarForTurn();
     return serviceResult(
       composeScheduleEnrollmentAnswer(calendar, scheduleCourseId),

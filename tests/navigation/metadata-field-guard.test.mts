@@ -1081,11 +1081,13 @@ test("OD-I2-A never borrows another segment's fields: TIMING requested beside a 
     ],
   });
   assert.doesNotMatch(result.message, PRICE_TEXT);
-  assert.match(result.message, SCHEDULE_TEXT);
+  assert.match(result.message, /предварительн/iu);
+  assert.match(result.message, /\?start=normative_situation/u);
+  assert.doesNotMatch(result.message, /\?start=maslow|200[\s\u00a0]?000/u);
   assert.match(result.message, new RegExp(undispatchedLineText("Когда стартует курс Маслоу и сколько он стоит").replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"));
   assert.deepEqual(
     outcomes(result).map(([type, , reason]) => [type, reason]),
-    [["PRICE", "SEGMENT_DISPATCH_FAILED"], ["SCHEDULE", "MISSING_AUTHORITATIVE_FIELD"]],
+    [["PRICE", "SEGMENT_DISPATCH_FAILED"], ["SCHEDULE", "POLICY_DIVERTED_SEGMENT"]],
   );
   assert.deepEqual(guardOf(result), record("PARTIAL", ["PRICE", "TIMING"], [], [], [], "RECOVERY"));
 });

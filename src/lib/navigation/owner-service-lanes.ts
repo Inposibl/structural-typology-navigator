@@ -242,7 +242,15 @@ function preregistration(course: AcademyCourse | null, calendarAvailable: boolea
 
 function courseCalendarLine(course: AcademyCourse, calendar: CalendarReadResult): string {
   if (course.id === "structural-typology") {
-    return `6-й поток курса «Структурная типология» начинается 07.02.2027. Даты занятий: ${FLAGSHIP_DATES.join(", ")}. 08.05.2027 — суббота, перенос с 9 мая. 25 онлайн-встреч по 2 часа в Zoom, раз в неделю по воскресеньям, записи остаются у вас.`;
+    const liveDates = calendar.status === "AVAILABLE"
+      ? [...new Set(calendar.sessions
+          .filter((session) => session.courseId === course.id && /(?:шест|6)/iu.test(session.cohortLabel ?? ""))
+          .map((session) => session.date))].sort().map(ruShortDate)
+      : [];
+    const dates = liveDates.length === FLAGSHIP_DATES.length && liveDates.every((date, index) => date === FLAGSHIP_DATES[index])
+      ? liveDates
+      : FLAGSHIP_DATES;
+    return `6-й поток курса «Структурная типология» начинается 07.02.2027. Даты занятий: ${dates.join(", ")}. 08.05.2027 — суббота, перенос с 9 мая. 25 онлайн-встреч по 2 часа в Zoom, раз в неделю по воскресеньям, записи остаются у вас.`;
   }
   if (calendar.status === "UNAVAILABLE") return preregistration(course, false);
   const courseSessions = calendar.sessions.filter((session) => session.courseId === course.id);
