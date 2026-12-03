@@ -23,7 +23,7 @@ const EMBED_FRAME_ANCESTORS =
   "frame-ancestors 'self' https://structural-typology.academy https://*.structural-typology.academy;";
 
 const HEADER =
-  '<header class="chat-header"><h1>Навигатор</h1></header>';
+  '<header class="chat-header"><h1>Навигатор по курсам Академии</h1></header>';
 
 test("standalone variant is the default and keeps the Navigator header", () => {
   const implicit = renderToStaticMarkup(React.createElement(ChatInterface));
@@ -50,7 +50,7 @@ test("embedded variant omits the header and marks the shell", () => {
   );
 
   assert.equal(html.includes("<header"), false);
-  assert.equal(html.includes("<h1>Навигатор</h1>"), false);
+  assert.equal(html.includes("<h1>Навигатор по курсам Академии</h1>"), false);
   assert.ok(html.includes('data-variant="embedded"'));
   assert.ok(html.includes('class="conversation"'));
   assert.ok(html.includes('class="composer-region"'));
@@ -62,7 +62,7 @@ test("embed route renders the current embedded ChatInterface", () => {
 
   assert.ok(html.includes('data-variant="embedded"'));
   assert.equal(html.includes(HEADER), false);
-  assert.equal(embedMetadata.title, "Навигатор");
+  assert.equal(embedMetadata.title, "Навигатор по курсам Академии");
   assert.deepEqual(embedMetadata.robots, { index: false, follow: false });
   assert.equal(embedViewport.interactiveWidget, "resizes-content");
 });

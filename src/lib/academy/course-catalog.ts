@@ -14,7 +14,7 @@ export type AcademyCourse = {
   routingBlockReason?: string;
 };
 
-export const ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE = "2026-09-18";
+export const ACADEMY_COURSE_CATALOG_SNAPSHOT_DATE = "2026-12-03";
 
 /** Earlier public names remain valid references in ongoing conversations. */
 export const HISTORICAL_COURSE_TITLES: Readonly<Record<string, string>> = {
@@ -24,9 +24,31 @@ export const HISTORICAL_COURSE_TITLES: Readonly<Record<string, string>> = {
   "structural-typology": "Структурная типология личности с использованием типологии Майерс-Бриггс",
 };
 
+export const HISTORICAL_COURSE_TITLE_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  "levels-of-consciousness": ["Иерархия уровней сознания"],
+  maslow: ["Иерархия потребностей А. Маслоу: новая парадигма"],
+  "play-and-creativity": [
+    "Игра и творчество в жизни взрослых людей",
+    "Игра и творчество",
+  ],
+  "structural-typology": [
+    "Структурная типология личности с использованием типологии Майерс-Бриггс",
+  ],
+};
+
+export function getHistoricalCourseTitles(courseId: string): readonly string[] {
+  return HISTORICAL_COURSE_TITLE_ALIASES[courseId] ?? [];
+}
+
+export function getAllHistoricalCourseTitles(): readonly string[] {
+  return Object.values(HISTORICAL_COURSE_TITLE_ALIASES).flat();
+}
+
 export function courseTitleAppears(course: AcademyCourse, text: string): boolean {
-  const historical = HISTORICAL_COURSE_TITLES[course.id];
-  return text.includes(course.title) || (historical !== undefined && text.includes(historical));
+  return (
+    text.includes(course.title) ||
+    getHistoricalCourseTitles(course.id).some((historical) => text.includes(historical))
+  );
 }
 
 export const ACADEMY_COURSES: readonly AcademyCourse[] = [
@@ -88,11 +110,15 @@ export const ACADEMY_COURSES: readonly AcademyCourse[] = [
   },
   {
     id: "play-and-creativity",
-    title: "Игра и творчество",
+    title: "Игра и творчество в жизни взрослого",
     status: "ROUTABLE",
     url: "https://structural-typology.academy/courses/play-and-creativity",
     meetings: 6,
     learningNeeds: [
+      "для родителей: понимание стадий развития детского интеллекта и траектории развития ребёнка",
+      "игра, обучение, творчество в развитии ребёнка и взрослого",
+      "действие по образцу и переход к самостоятельному решению",
+      "понимание точки зрения другого человека и освоение общих правил и ролей в игре (для родителей)",
       "понимание, почему развитие или изменения застревают",
       "переход от идей и экспериментов к устойчивому навыку или практике",
       "управление трансформацией команды без саботажа и выгорания",
@@ -101,11 +127,14 @@ export const ACADEMY_COURSES: readonly AcademyCourse[] = [
     ],
     siteOutcomes: [
       "освоить карту Игра → Обучение → Творчество → Рутина",
+      "понимать стадии развития детского интеллекта и траекторию развития ребёнка от действия по образцу к самостоятельному решению",
       "диагностировать текущий режим развития человека или команды",
       "управлять переходами через среду",
       "закреплять результат в воспроизводимую практику",
     ],
     audienceSignals: [
+      "для родителей",
+      "родитель",
       "лидер изменений",
       "руководитель",
       "HR/T&D/L&D",

@@ -20,7 +20,7 @@ export const INITIAL_ADDRESS_PROMPT =
  * a client-side message only and is never sent back to the server as history.
  */
 export const NAVIGATOR_WELCOME_MESSAGE =
-  "Здравствуйте. Я Навигатор Академии структурной типологии. Помогу выбрать курс и отвечу на вопросы о программе, сроках и оплате.";
+  "Я помогу подобрать курс Академии под вашу ситуацию. Если вы уже выбрали курс, можно спросить о сроках или оплате";
 
 export class ConversationProfileValidationError extends Error {
   readonly code = "INVALID_CONVERSATION_PROFILE";

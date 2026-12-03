@@ -150,7 +150,7 @@ export function ChatInterface({
     <main className="chat-shell" data-variant={variant}>
       {variant !== "embedded" ? (
         <header className="chat-header">
-          <h1>Навигатор</h1>
+          <h1>Навигатор по курсам Академии</h1>
         </header>
       ) : null}
 

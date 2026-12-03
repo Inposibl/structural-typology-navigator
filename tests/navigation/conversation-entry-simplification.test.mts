@@ -51,7 +51,7 @@ after(() => {
 
 /** Owner-accepted welcome, written out literally: the test is the oracle. */
 const OWNER_WELCOME =
-  "Здравствуйте. Я Навигатор Академии структурной типологии. Помогу выбрать курс и отвечу на вопросы о программе, сроках и оплате.";
+  "Я помогу подобрать курс Академии под вашу ситуацию. Если вы уже выбрали курс, можно спросить о сроках или оплате";
 
 /** Anonymous respectful-«вы» conversation (accepted Tikhon precedent). */
 const DEFAULT_PROFILE: ConversationProfile = {

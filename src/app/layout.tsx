@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import "@/app/globals.css";
 
 export const metadata: Metadata = {
-  title: "Навигатор",
+  title: "Навигатор по курсам Академии",
   description:
-    "Навигатор Академии структурной типологии: подберёт курс и ответит на вопросы о программе, сроках и оплате.",
+    "Навигатор по курсам Академии структурной типологии: подберёт программу под вашу ситуацию и ответит на вопросы о сроках и оплате.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
