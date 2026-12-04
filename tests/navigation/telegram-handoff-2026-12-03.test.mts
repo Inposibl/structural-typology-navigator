@@ -105,12 +105,18 @@ test("P1: client discount and client terms stay in educational lane; direct Acad
   assert.deepEqual(detectRequestedFamilies(clientDiscountQuery), []);
   assert.deepEqual(detectRequestedFamilies(clientTermsQuery), []);
 
-  // End-to-end orchestration for both 08.12 phrasings must reach router, not commercial pricing.
-  for (const query of [clientDiscountQuery, clientTermsQuery]) {
+  // End-to-end orchestration for both 08.12 phrasings must reach router, not commercial pricing
+  // (even if the act classifier misclassifies a short client-discount case as OUT_OF_SCOPE).
+  const cases08: ReadonlyArray<readonly [string, "NAVIGATE" | "OUT_OF_SCOPE"]> = [
+    [clientDiscountQuery, "NAVIGATE"],
+    [clientTermsQuery, "NAVIGATE"],
+    ["Передача клиента: кому согласовывать скидку и отвечать за маржу?", "OUT_OF_SCOPE"],
+  ];
+  for (const [query, actState] of cases08) {
     let routed = 0;
     const result = await orchestrateNavigatorResponse([{ role: "user", content: query }], {
       dependencies: {
-        classifyAct: async () => ({ state: "NAVIGATE" }),
+        classifyAct: async () => ({ state: actState }),
         route: async () => {
           routed += 1;
           return {

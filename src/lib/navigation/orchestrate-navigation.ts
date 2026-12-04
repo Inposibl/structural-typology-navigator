@@ -103,6 +103,7 @@ import {
   detectCourseOverviewWithPrice,
   detectServiceRequest,
   factualIntentsBesideServiceRequest,
+  isBusinessDealCommercialCase,
   type ServiceAnswer,
   type ServiceRequestKind,
 } from "./owner-service-lanes.ts";
@@ -1765,12 +1766,16 @@ async function orchestrateNavigatorTurn(
   // degraded (FOLLOW_UP) is replaced.
   const unresolvedAct =
     classifiedAct.state === "COURSE_REFERENCE_UNRESOLVED" ? classifiedAct : null;
-  const conversationAct: ConversationActDecision =
+  const rawConversationAct: ConversationActDecision =
     unresolvedAct === null
       ? classifiedAct
       : unresolvedAct.proposed.state === "COURSE_CONTENT"
         ? unresolvedAct.proposed
         : { state: "ROUTER_DEGRADED" };
+  const conversationAct: ConversationActDecision =
+    rawConversationAct.state === "OUT_OF_SCOPE" && isBusinessDealCommercialCase(query)
+      ? { state: "NAVIGATE" }
+      : rawConversationAct;
 
   // P03 — the stored comparison candidates and the liveness of the structured
   // payment clarification they back. Continuation is possible only when the
