@@ -13,6 +13,9 @@ import {
   composeCommercialConditionsAnswer,
   detectServiceRequest,
 } from "../../src/lib/navigation/owner-service-lanes.ts";
+import { composeCourseFollowUpAnswer } from "../../src/lib/navigation/conversation-response.ts";
+import { auditCourseFollowUpAnswer, buildFollowUpAuthorityPayload } from "../../src/lib/navigation/follow-up-grounding.ts";
+import type { ResolvedCourseEvidence } from "../../src/lib/knowledge/retrieval/authority-resolver.ts";
 import { detectRequestedFamilies } from "../../src/lib/navigation/metadata-field-consistency.ts";
 import {
   createInitialConversationState,
@@ -402,4 +405,182 @@ test("P1: composer explains difference and starting order when two programs are 
   );
   assert.match(message, /Начать лучше с курса «Различные уровни сознания»/u);
   assert.match(message, /Следующий шаг — «Структурная типология личности/u);
+});
+
+test("parent follow-up without course title holds play-and-creativity, avoids refuting prior example, and keeps unsupported content fail-closed", async () => {
+  const playCourse = getAcademyCourse("play-and-creativity");
+  assert.ok(playCourse, "play-and-creativity must exist in catalog");
+
+  const playEvidence: ResolvedCourseEvidence[] = [
+    {
+      chunkId: 701,
+      documentId: "doc-play-1",
+      sourceId: "src-play-1",
+      courseId: "play-and-creativity",
+      sourceSlug: "play-and-creativity-program",
+      sourceTitle: "Игра и творчество в жизни взрослого",
+      sourceKind: "PROGRAM",
+      authorityRelation: "FOUNDATIONAL",
+      courseSourceMetadata: {},
+      sourceMetadata: {},
+      documentMetadata: {},
+      content: "Стадии развития детского интеллекта чередуются между двумя типами активности; упоминаются стадии развития интеллекта Ж. Пиаже.",
+      contentSha256: "b".repeat(64),
+      headingPath: ["Программа"],
+      locator: { primary: { pageStart: 1 } },
+      chunkMetadata: {},
+      similarity: 0.91,
+      controllingAuthorityEntries: [],
+      evidenceRole: "FOUNDATIONAL",
+    },
+  ];
+
+  // 1. Anaphoric follow-up without repeating the course title holds play-and-creativity
+  //    through orchestrateNavigatorResponse and receives the grounded follow-up composer prompt.
+  const selectedPlayState = withCourseBinding(
+    createInitialConversationState(Date.now()),
+    "MATCHED",
+    "play-and-creativity",
+  );
+  let capturedSystemPrompt = "";
+  let capturedAuditPrompt = "";
+  let retrievedCourseId: string | null = null;
+
+  const followUpMessages = [
+    {
+      role: "user" as const,
+      content: "Шестилетний собирает мост по видео и теряется, когда не хватает нужной детали.",
+    },
+    {
+      role: "assistant" as const,
+      content:
+        "Вам подойдёт курс «Игра и творчество в жизни взрослого» — https://structural-typology.academy/courses/play-and-creativity.",
+    },
+    {
+      role: "user" as const,
+      content: "А там разбираются стадии развития детского интеллекта?",
+    },
+  ];
+
+  const orchestrated = await orchestrateNavigatorResponse(followUpMessages, {
+    conversationState: selectedPlayState,
+    dependencies: {
+      classifyAct: async () => ({
+        state: "COURSE_FOLLOW_UP",
+        courseId: "play-and-creativity",
+        evidenceRequested: false,
+      }),
+      retrieve: async (courseId) => {
+        retrievedCourseId = courseId;
+        return {
+          hasActiveSources: true,
+          bindings: [],
+          matches: playEvidence,
+        };
+      },
+      selectEvidence: async () => ({
+        status: "SUPPORTED",
+        evidence: [
+          {
+            chunkId: 701,
+            quote: "Стадии развития детского интеллекта чередуются между двумя типами активности; упоминаются стадии развития интеллекта Ж. Пиаже.",
+          },
+        ],
+      }),
+      composeFollowUp: (messages, act, options) =>
+        composeCourseFollowUpAnswer(messages, act, {
+          ...options,
+          callText: async (promptMessages) => {
+            capturedSystemPrompt = promptMessages[0]?.content ?? "";
+            return "Да, в курсе «Игра и творчество в жизни взрослого» разбираются стадии развития детского интеллекта и траектория от действия по образцу к самостоятельному решению. При этом по одному эпизоду стадию развития ребёнка не определяют.";
+          },
+          callJson: async (auditMessages) => {
+            capturedAuditPrompt = auditMessages[0]?.content ?? "";
+            return { status: "PASS" };
+          },
+        }),
+    },
+  });
+
+  assert.equal(retrievedCourseId, "play-and-creativity");
+  assert.equal(orchestrated.conversationAct.state, "COURSE_FOLLOW_UP");
+  assert.equal(orchestrated.conversationAct.courseId, "play-and-creativity");
+  assert.match(orchestrated.message, /стадии развития детского интеллекта/iu);
+  assert.match(orchestrated.message, /по одному эпизоду стадию развития ребёнка не определяют/iu);
+  assert.doesNotMatch(orchestrated.message, /связь[^.\n]*не подтверждается/iu);
+  assert.match(
+    capturedSystemPrompt,
+    /НЕ пиши, что связь курса с бытовым примером пользователя из предыдущей реплики «не подтверждается»/u,
+  );
+  assert.match(
+    capturedSystemPrompt,
+    /по одному эпизоду стадию развития ребёнка не определяют/u,
+  );
+  assert.match(
+    capturedAuditPrompt,
+    /отказа от диагноза по одному эпизоду/u,
+  );
+  assert.match(
+    capturedAuditPrompt,
+    /ЗАПРЕЩЕНО БЕЗ ПРЯМОГО ОСНОВАНИЯ/u,
+  );
+
+  // 2. Control: unsupported course topics are still NOT fabricated (both UNSUPPORTED retrieval and audit FAIL).
+  const unsupportedCeiling = await composeCourseFollowUpAnswer(
+    [
+      ...followUpMessages.slice(0, 2),
+      { role: "user", content: "А там разбирается финансовый учёт по МСФО?" },
+    ],
+    {
+      state: "COURSE_FOLLOW_UP",
+      courseId: "play-and-creativity",
+      evidenceRequested: false,
+    },
+    {
+      courseEvidence: playEvidence,
+      evidenceSelection: { status: "INSUFFICIENT", evidence: [] },
+    },
+  );
+  assert.match(unsupportedCeiling, /Игра и творчество в жизни взрослого/u);
+  assert.doesNotMatch(unsupportedCeiling, /МСФО/iu);
+
+  const hallucinatedBlocked = await composeCourseFollowUpAnswer(
+    [
+      ...followUpMessages.slice(0, 2),
+      { role: "user", content: "А там есть отдельный модуль по финансовому учёту по МСФО?" },
+    ],
+    {
+      state: "COURSE_FOLLOW_UP",
+      courseId: "play-and-creativity",
+      evidenceRequested: false,
+    },
+    {
+      courseEvidence: playEvidence,
+      evidenceSelection: {
+        status: "SUPPORTED",
+        evidence: [
+          {
+            chunkId: 701,
+            quote: "Стадии развития детского интеллекта чередуются между двумя типами активности.",
+          },
+        ],
+      },
+      callText: async () => "Да, в курсе есть специальный модуль по финансовому учёту по МСФО и гарантированный сертификат.",
+      callJson: async () => ({ status: "FAIL", reasonCode: "UNSUPPORTED_CLAIM" }),
+    },
+  );
+  assert.doesNotMatch(hallucinatedBlocked, /МСФО|гарантированный сертификат/iu);
+  assert.match(hallucinatedBlocked, /Игра и творчество в жизни взрослого/u);
+
+  // Direct audit contract sanity check: audit still returns FAIL when auditor flags unsupported content.
+  const authority = buildFollowUpAuthorityPayload(playCourse, [
+    { quote: "Стадии развития детского интеллекта чередуются между двумя типами активности.", source: "Программа" },
+  ]);
+  const failAudit = await auditCourseFollowUpAnswer(
+    "В курсе есть модуль по МСФО.",
+    "А там есть МСФО?",
+    authority,
+    { callJson: async () => ({ status: "FAIL", reasonCode: "UNSUPPORTED_CLAIM" }) },
+  );
+  assert.deepEqual(failAudit, { status: "FAIL", reasonCode: "UNSUPPORTED_CLAIM" });
 });
