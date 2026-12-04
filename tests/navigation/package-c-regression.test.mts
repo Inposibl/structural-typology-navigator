@@ -228,7 +228,7 @@ for (const pressure of [
     const state = {
       ...createInitialConversationState(T0),
       courseMatch: "NO_CURRENT_COURSE_MATCH" as const,
-      catalogAuthorityVersion: "2026-09-18",
+      catalogAuthorityVersion: "2026-12-03",
     };
     const result = await orchestrateNavigatorResponse(
       [{ role: "user", content: pressure }],

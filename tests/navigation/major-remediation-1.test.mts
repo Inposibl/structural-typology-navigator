@@ -162,7 +162,7 @@ test("V-MAJ-01 E02: T1 resolves Play and Creativity; T2 «А сколько он
     assert.equal(t2.result.observability?.answerOrigin, "COMMERCIAL_AUTHORITY");
     assert.match(
       t2.result.message,
-      /«Игра и творчество»: 60[\s\u00a0]000 ₽\./u,
+      /«Игра и творчество в жизни взрослого»: 60[\s\u00a0]000 ₽\./u,
     );
   assert.doesNotMatch(t2.result.message, /Пирамида потребностей Маслоу/u);
     assert.ok(!UNCERTAINTY.has(t2.result.message));

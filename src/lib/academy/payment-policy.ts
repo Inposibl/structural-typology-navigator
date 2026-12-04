@@ -5,7 +5,11 @@ import type {
 import type {
   ConversationActDecision,
 } from "../navigation/conversation-act-router.ts";
-import { ACADEMY_COURSES, HISTORICAL_COURSE_TITLES } from "./course-catalog.ts";
+import {
+  ACADEMY_COURSES,
+  getAllHistoricalCourseTitles,
+  getHistoricalCourseTitles,
+} from "./course-catalog.ts";
 import { getAuthoritativeCoursePrice } from "./commercial-authority.ts";
 import {
   isAcademyCourseId,
@@ -40,7 +44,7 @@ export const ACADEMY_PAYMENT_POLICY = {
     "play-and-creativity": {
       paymentUrl:
         "https://t.me/AST_payment_course_bot?start=play_and_creativity",
-      title: "Игра и творчество",
+      title: "Игра и творчество в жизни взрослого",
     },
   },
 } as const;
@@ -182,6 +186,8 @@ const CLOSED_NAMED_ALIASES: ReadonlyArray<{
   { courseId: "normative-situation", alias: "нормативную ситуацию" },
   { courseId: "play-and-creativity", alias: "игра и творчество" },
   { courseId: "play-and-creativity", alias: "игру и творчество" },
+  { courseId: "play-and-creativity", alias: "игра и творчество в жизни взрослого" },
+  { courseId: "play-and-creativity", alias: "игру и творчество в жизни взрослого" },
   {
     courseId: "professional-development-stages",
     alias: "стадии профессионального развития",
@@ -218,7 +224,7 @@ function matchNamedCourseObject(normalized: string): AcademyCourseId | null {
     if (
       (withoutDeterminer === course.id ||
         withoutDeterminer === normalizeForPaymentQualification(course.title) ||
-        (HISTORICAL_COURSE_TITLES[course.id] !== undefined && withoutDeterminer === normalizeForPaymentQualification(HISTORICAL_COURSE_TITLES[course.id]))) &&
+        getHistoricalCourseTitles(course.id).some((historical) => withoutDeterminer === normalizeForPaymentQualification(historical))) &&
       isAcademyCourseId(course.id)
     ) {
       return course.id;
@@ -249,7 +255,7 @@ const FRESH_SECONDARY_CLAUSES = [
 const FRESH_OBJECT_SURFACES = [...new Set([
   ...FRESH_NAMED_ALIASES.map(({ alias }) => alias),
   ...ACADEMY_COURSES.flatMap((course) => [course.id, normalizeForPaymentQualification(course.title)]),
-  ...Object.values(HISTORICAL_COURSE_TITLES).map(normalizeForPaymentQualification),
+  ...getAllHistoricalCourseTitles().map(normalizeForPaymentQualification),
 ])].sort((a, b) => b.length - a.length).map((surface) =>
   surface.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/ /gu, "\\s+"),
 ).join("|");

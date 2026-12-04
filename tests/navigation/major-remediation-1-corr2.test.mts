@@ -81,7 +81,7 @@ const PLAY_TITLE = "Игра и творчество в жизни взросл�
 const MASLOW_TITLE = "Иерархия потребностей А. Маслоу: новая парадигма";
 const LEVELS_TITLE = "Иерархия уровней сознания";
 // Intl ru-RU groups thousands with U+00A0; the exact rendered bytes are pinned.
-const PLAY_PRICE_LINE = `«Игра и творчество»: 60\u00a0000 ₽.`;
+const PLAY_PRICE_LINE = `«Игра и творчество в жизни взрослого»: 60\u00a0000 ₽.`;
 const MASLOW_PRICE_LINE = `«Пирамида потребностей Маслоу»: 60\u00a0000 ₽.`;
 const literal = (text: string): RegExp => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u");
 const LEVELS_PRICE = /45[\s ]?000/u;
@@ -254,7 +254,7 @@ test("CORR2 A (F-03): exact E02 T1 → T2 with the real composer and returned st
   assert.equal(t1.status, 200);
   assert.equal(t1.result.conversationAct.state, "COURSE_FOLLOW_UP");
   assert.equal(t1.result.observability?.answerOrigin, "CATALOG_AUTHORITY");
-  assert.ok(t1.message.includes("«Игра и творчество»"));
+  assert.ok(t1.message.includes("«Игра и творчество в жизни взрослого»"));
   assert.match(t1.message, /6 онлайн-встреч по 2 часа/u);
   assert.deepEqual(t1.retrieved, ["play-and-creativity"]);
   assert.equal(t1.selectedBefore, null);

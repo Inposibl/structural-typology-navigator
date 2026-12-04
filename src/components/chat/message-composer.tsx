@@ -21,13 +21,11 @@ const serverNotReady = () => false;
 export function MessageComposer({
   value,
   isPending,
-  addressMode,
   onChange,
   onSubmit,
 }: MessageComposerProps) {
   const isEmpty = value.trim().length === 0;
   const isReady = useSyncExternalStore(subscribeToHydration, clientReady, serverNotReady);
-  const isTy = addressMode === "TY";
   const textarea = useRef<HTMLTextAreaElement>(null);
   const wasPending = useRef(false);
 
@@ -70,7 +68,7 @@ export function MessageComposer({
         onSubmit={handleSubmit}
       >
         <div className="composer__field">
-          <label htmlFor="chat-message">Ваш вопрос</label>
+          <label htmlFor="chat-message">Коротко опишите ситуацию, с которой хотите разобраться</label>
           <textarea
             ref={textarea}
             id="chat-message"
@@ -79,7 +77,7 @@ export function MessageComposer({
             disabled={isPending || !isReady}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={isPending ? "Навигатор отвечает…" : isTy ? "Напиши вопрос о курсах, сроках или оплате" : "Напишите вопрос о курсах, сроках или оплате"}
+            placeholder={isPending ? "Навигатор отвечает…" : "Например: ребёнок собирает по инструкции, но теряется без неё"}
             aria-describedby="composer-hint"
             maxLength={MAX_CHAT_MESSAGE_LENGTH}
             rows={2}

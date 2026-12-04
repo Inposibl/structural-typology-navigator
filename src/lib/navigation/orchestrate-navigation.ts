@@ -103,6 +103,7 @@ import {
   detectCourseOverviewWithPrice,
   detectServiceRequest,
   factualIntentsBesideServiceRequest,
+  isBusinessDealCommercialCase,
   type ServiceAnswer,
   type ServiceRequestKind,
 } from "./owner-service-lanes.ts";
@@ -1643,7 +1644,29 @@ async function orchestrateNavigatorTurn(
   const isRecommendation = /с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+(?:мне\s+)?подходит|что\s+(?:мне\s+)?выбрать|подберите\s+курс|что\s+имеет\s+смысл\s+пройти/iu.test(query);
   const genericRecommendation = /^\s*(?:здравствуйте[!. ,]*\s*)?(?:с\s+чего\s+(?:мне\s+)?начать|какой\s+курс\s+(?:мне\s+)?(?:подойд[её]т|выбрать)|что\s+мне\s+подходит|подберите\s+курс)[?!.\s]*$/iu.test(query);
   const knownAudience = /коуч|консультант|клиент|собственник|руководител|сотрудник|команд|топ[-\s]?менеджер/iu.test(query);
-  if (isRecommendation && (genericRecommendation || knownAudience) && resolveCourseReferences(query).kind === "ZERO" && !hasEnrollmentPaymentIntent(query) && options.conversationState?.pendingConfirmation == null && options.conversationState?.deferredRequest == null) {
+  const DESCRIBED_SITUATION_PATTERN = /(?<![а-яё])(?:конфликт|спор|срыв|риск|тревог|проблем|ситуац|полномочи|ответственност|правил|регламент|процедур|марж|скидк|услови[а-яё]*\s+(?:[а-яё]+\s+){0,2}клиент|передач|смен[аеуы]|релиз|реставрац|реб[её]н|дет[ией]|мальчик|девочк|не\s+(?:сообщил|увидел|учитывает|определено|может)|вправе|обязан|управленческ[а-яё]*\s+задач|решил\s+устранить|меня(?:ть|ет)\s+услови|давлени)/iu;
+  const GREETING_OR_COURTESY_ONLY = /^\s*(?:здравствуйте|привет|добрый\s+(?:день|вечер|утро)|спасибо|благодарю|понятно|ок|окей|хорошо)[!.,?\s]*$/iu;
+  const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant")?.content ?? "";
+  const replyingToClarification =
+    options.conversationState?.lastAssistant?.act === "CLARIFICATION" ||
+    /^Чтобы\s+точнее\s+подобрать\s+курс,\s+уточните:/iu.test(lastAssistantMsg) ||
+    (lastAssistantMsg.trim().length > 45 &&
+      /\?\s*$/u.test(lastAssistantMsg.trim()) &&
+      !/^\s*(?:здравствуйте|привет|добрый\s+(?:день|вечер|утро))[^?]{0,35}\?\s*$/iu.test(lastAssistantMsg.trim()));
+  const priorSubstantiveUserTurns = messages
+    .slice(0, -1)
+    .filter((m) => m.role === "user" && !GREETING_OR_COURTESY_ONLY.test(m.content));
+  const hasPriorSituationContext = priorSubstantiveUserTurns.some(
+    (m) => DESCRIBED_SITUATION_PATTERN.test(m.content) || m.content.trim().length > 40,
+  );
+  const queryDescribesSituation = DESCRIBED_SITUATION_PATTERN.test(query);
+  const allowQuickShortcut =
+    isRecommendation &&
+    !replyingToClarification &&
+    !queryDescribesSituation &&
+    !hasPriorSituationContext &&
+    (genericRecommendation || (knownAudience && query.trim().length <= 120));
+  if (allowQuickShortcut && resolveCourseReferences(query).kind === "ZERO" && !hasEnrollmentPaymentIntent(query) && options.conversationState?.pendingConfirmation == null && options.conversationState?.deferredRequest == null) {
     const compact = /мало\s+времени|времени\s+(?:очень\s+)?мало|ограничен[а-яё]*\s+времен/iu.test(query);
     const flagship = !compact && /коуч|консультант|клиент|собственник|руководител|сотрудник|команд/iu.test(query);
     const courseId = flagship ? "structural-typology" : "levels-of-consciousness";
@@ -1743,12 +1766,16 @@ async function orchestrateNavigatorTurn(
   // degraded (FOLLOW_UP) is replaced.
   const unresolvedAct =
     classifiedAct.state === "COURSE_REFERENCE_UNRESOLVED" ? classifiedAct : null;
-  const conversationAct: ConversationActDecision =
+  const rawConversationAct: ConversationActDecision =
     unresolvedAct === null
       ? classifiedAct
       : unresolvedAct.proposed.state === "COURSE_CONTENT"
         ? unresolvedAct.proposed
         : { state: "ROUTER_DEGRADED" };
+  const conversationAct: ConversationActDecision =
+    rawConversationAct.state === "OUT_OF_SCOPE" && isBusinessDealCommercialCase(query)
+      ? { state: "NAVIGATE" }
+      : rawConversationAct;
 
   // P03 — the stored comparison candidates and the liveness of the structured
   // payment clarification they back. Continuation is possible only when the
@@ -2156,7 +2183,13 @@ async function orchestrateNavigatorTurn(
   const hasFactualTiming = conversationAct.state === "FACTUAL" &&
     factualIntents.some((intent) => intent.kind === "CURRENT_METADATA" && intent.fields.some((field) => field !== "PRICE")) &&
     detectRequestedFamilies(serviceText).includes("TIMING");
-  const detectedService = detectServiceRequest(serviceText) ?? (hasFactualTiming ? "SCHEDULE_ENROLLMENT" : null);
+  const hasActiveSelectedCourse =
+    storedState?.courseMatch === "MATCHED" &&
+    storedState.staleReference == null &&
+    typeof storedState.selectedCourseId === "string";
+  const detectedService =
+    detectServiceRequest(serviceText, { hasSelectedCourse: hasActiveSelectedCourse }) ??
+    (hasFactualTiming ? "SCHEDULE_ENROLLMENT" : null);
   const scheduleClause = query.split(/[;.!?]/u).reverse().find((part) => detectServiceRequest(part) === "SCHEDULE_ENROLLMENT");
   const scheduleClauseReferences = resolveCourseReferences(scheduleClause ?? "");
   const factualTimingCourseIds = [...new Set(factualIntents.flatMap((intent) =>
@@ -2258,7 +2291,32 @@ async function orchestrateNavigatorTurn(
     }
     if (serviceRequest === "COMMERCIAL_CONDITIONS") {
       const conditionReferences = resolveCourseReferences(query);
-      return serviceResult(composeCommercialConditionsAnswer(conditionReferences.kind === "ONE" ? conditionReferences.courseIds[0] : null), "COMMERCIAL_AUTHORITY", "NOT_READ", {
+      const conditionCourseId: AcademyCourseId | null =
+        conditionReferences.kind === "ONE"
+          ? conditionReferences.courseIds[0]
+          : conditionReferences.kind === "ZERO" &&
+              !mentionsUnknownNamedCourse(query) &&
+              hasActiveSelectedCourse &&
+              getAcademyCourse(storedState!.selectedCourseId ?? "")?.status === "ROUTABLE"
+            ? (storedState!.selectedCourseId as AcademyCourseId)
+            : null;
+      if (conditionCourseId === "structural-typology") {
+        const flagshipAnswer = composeCommercialConditionsAnswer("structural-typology");
+        return withOwnerServiceLog(
+          emptyResult(
+            flagshipAnswer.message,
+            serviceAct,
+            "COMMERCIAL_AUTHORITY",
+            flagshipAnswer.contactCard,
+            {
+              transactionalAuthorityVersion: ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION,
+            },
+          ),
+          serviceRequest,
+          "NOT_READ",
+        );
+      }
+      return serviceResult(composeCommercialConditionsAnswer(conditionCourseId), "COMMERCIAL_AUTHORITY", "NOT_READ", {
         transactionalAuthorityVersion: ACADEMY_COMMERCIAL_POLICY_ADDENDUM_VERSION,
       });
     }

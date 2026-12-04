@@ -4,7 +4,7 @@ import type {
 } from "../chat-contract.ts";
 import {
   ACADEMY_COURSES,
-  HISTORICAL_COURSE_TITLES,
+  getHistoricalCourseTitles,
   getAcademyCourse,
   type AcademyCourse,
 } from "../academy/course-catalog.ts";
@@ -660,7 +660,7 @@ export function composePaymentIntentBoundaryAnswer(courseId: string | null, prof
 }
 
 export function composeAcademyOverviewAnswer(): string {
-  return "Академия структурной типологии — это учебные программы Николая Петяева по структурной типологии личности. Есть короткий входной курс «Различные уровни сознания» и флагманский курс «Структурная типология»; отдельно идут тематические курсы «Пирамида потребностей Маслоу», «Нормативная ситуация» и «Игра и творчество». Могу подсказать, с чего начать, или ответить про программу, сроки и оплату.";
+  return "Академия структурной типологии — это учебные программы Николая Петяева по структурной типологии личности. Есть короткий входной курс «Различные уровни сознания» и флагманский курс «Структурная типология»; отдельно идут тематические курсы «Пирамида потребностей Маслоу», «Нормативная ситуация» и «Игра и творчество в жизни взрослого». Могу подсказать, с чего начать, или ответить про программу, сроки и оплату.";
 }
 
 export function composePsychologyBoundaryAnswer(): string {
@@ -800,8 +800,8 @@ export function proveCourseOperandIdentity(
 ): CourseOperandAuthority | null {
   const normalized = operand.trim().replace(/\s+/gu, " ");
   if (normalized.length === 0) return null;
-  if ([course.title, HISTORICAL_COURSE_TITLES[course.id]].some(
-    (title) => title !== undefined && normalized.toLowerCase() === title.toLowerCase(),
+  if ([course.title, ...getHistoricalCourseTitles(course.id)].some(
+    (title) => normalized.toLowerCase() === title.toLowerCase(),
   )) {
     return "CATALOG_TITLE";
   }
@@ -1183,6 +1183,8 @@ export async function composeCourseFollowUpAnswer(
 - сохраняй оговорки и ограничения, присутствующие в evidence;
 - если evidence не поддерживает запрошенное утверждение — скажи это прямо, а не заполняй из общих знаний;
 - чётко отличай прямые утверждения источника от своих выводов.
+- если пользователь спрашивает, разбирается ли тема на уже рекомендованном курсе, отвечай прямо по теме из полей course и evidence и НЕ пиши, что связь курса с бытовым примером пользователя из предыдущей реплики «не подтверждается» только потому, что этого частного примера нет дословно в программе;
+- в вопросах о стадиях развития детского интеллекта не определяй стадию конкретного ребёнка по одному эпизоду и прямо обозначь эту границу: по одному эпизоду стадию развития ребёнка не определяют.
 
 ${voiceInstruction}
 

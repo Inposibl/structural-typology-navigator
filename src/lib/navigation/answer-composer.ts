@@ -69,7 +69,10 @@ function outcomeSentence(course: AcademyCourse): string {
   )}.`;
 }
 
-function secondarySequence(courseIds: readonly string[]): string {
+function secondarySequence(
+  primary: AcademyCourse,
+  courseIds: readonly string[],
+): string {
   if (courseIds.length === 0) {
     return "";
   }
@@ -79,12 +82,20 @@ function secondarySequence(courseIds: readonly string[]): string {
     if (!course || course.status !== "ROUTABLE") {
       throw new Error("Validated secondary course is unavailable.");
     }
-    return courseReference(course);
+    return course;
   });
 
-  return `Следующий шаг: ${courses.join(
-    " → ",
-  )}.`;
+  const refs = courses.map((course) => courseReference(course)).join(" → ");
+  const nextDetails = courses
+    .map((course) => {
+      const firstOutcome = getPublicCourseOutcomes(course)[0];
+      return firstOutcome
+        ? `«${course.title}» (${firstOutcome})`
+        : `«${course.title}»`;
+    })
+    .join(", затем ");
+
+  return `Начать лучше с курса «${primary.title}» — он закрывает вашу основную задачу. Следующий шаг — ${refs}: он нужен, если захотите расширить разбор и перейти к задаче ${nextDetails}.`;
 }
 
 function sourceProvenance(source: ResolvedCourseEvidence): string {
@@ -154,7 +165,19 @@ export async function composeNavigatorAnswer(
 ): Promise<string> {
   if (decision.state === "ASK_MORE") {
     const query = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
-    if (decision.candidateCourseIds.length === 0 && /с чего начать|что мне подходит|какой курс (?:мне )?(?:подойд[её]т|выбрать)|подберите курс|что имеет смысл пройти/iu.test(query)) {
+    const lastAssistant = [...messages].reverse().find((message) => message.role === "assistant")?.content ?? "";
+    const replyingToQuestion = /\?\s*$/u.test(lastAssistant.trim());
+    const describesSituation =
+      /(?<![а-яё])(?:конфликт|спор|срыв|риск|тревог|проблем|ситуац|полномочи|ответственност|правил|регламент|процедур|марж|скидк|услови[а-яё]*\s+(?:[а-яё]+\s+){0,2}клиент|передач|смен[аеуы]|релиз|реставрац|реб[её]н|дет[ией]|мальчик|девочк|не\s+(?:сообщил|увидел|учитывает|определено|может)|вправе|обязан|управленческ[а-яё]*\s+задач|давлени)/iu.test(
+        query,
+      );
+    if (
+      decision.candidateCourseIds.length === 0 &&
+      !replyingToQuestion &&
+      !describesSituation &&
+      query.trim().length <= 120 &&
+      /с чего начать|что мне подходит|какой курс (?:мне )?(?:подойд[её]т|выбрать)|подберите курс|что имеет смысл пройти/iu.test(query)
+    ) {
       if (/коуч|консультант|клиент/iu.test(query)) return "Вам подойдёт флагманский курс «Структурная типология» — он помогает глубже разобраться в структуре личности и применять типологию в работе с людьми.";
       return "Хорошая первая ступень — курс «Различные уровни сознания»: 4 онлайн-встречи по 2 часа в Zoom, 45 000 ₽, записи остаются у вас. Следующий уровень — флагманский курс «Структурная типология».";
     }
@@ -177,7 +200,7 @@ export async function composeNavigatorAnswer(
       ? evidenceSentence(options.evidenceSelection, options.courseEvidence)
       : "",
     outcomeSentence(primary),
-    secondarySequence(decision.secondaryCourseIds),
+    secondarySequence(primary, decision.secondaryCourseIds),
   ].filter(Boolean);
 
   return parts.join("\n\n");

@@ -53,11 +53,50 @@ const ENROLLMENT_CAPABILITY_PATTERNS: readonly RegExp[] = [
   /(?<![а-яё])(?:вы|ты)\s+(?:сами\s+|сам\s+)?(?:можете|можешь|сможете|сможешь)\s+(?:сами\s+|сам\s+)?(?:меня\s+|мне\s+)?(?:записать|оформить|зарегистрировать|оплатить|зачислить)/iu,
 ];
 
-const COMMERCIAL_CONDITIONS_PATTERNS: readonly RegExp[] = [
+const COMMERCIAL_INSTALLMENT_OR_PARTS_PATTERNS: readonly RegExp[] = [
   /(?<![а-яё])рассрочк/iu,
-  /(?<![а-яё])скид(?:к|оч)/iu,
-  /оплат[а-яё]*\s+(?:частями|по\s+уровням)/iu,
+  /оплат[а-яё]*\s+(?:(?:его|её|ее|курс[а-яё]*)\s+)?(?:частями|по\s+уровням)/iu,
+  /(?<![а-яё])по\s+частям(?![а-яё])/iu,
+  /(?:^|[\s,.;:!?])(?:а\s+)?частями\s+(?:можно|оплат|платит|есть)/iu,
+  /^\s*(?:а\s+)?частями(?:\s+можно)?\s*[?!.]*\s*$/iu,
 ];
+
+const COMMERCIAL_DISCOUNT_PATTERN = /(?<![а-яё])скид(?:к|оч)/iu;
+
+const ACADEMY_COMMERCIAL_SUBJECT_PATTERN =
+  /(?<![а-яё])(?:у\s+вас|на\s+(?:ваши\s+)?курс|на\s+обучени|на\s+программ|при\s+оплат|оплат[а-яё]*|стоимост|сколько\s+стоит|рассрочк|академи|предоплат|флагман|есть\s+ли\s+(?:[а-яё]+\s+){0,3}скид)/iu;
+
+const BUSINESS_DEAL_COMMERCIAL_CONTEXT_PATTERN =
+  /(?<![а-яё])(?:марж[а-яё]*|(?:согласовыва|утвержда|да(?:ва)?|предоставля)[а-яё]*\s+скидк|скидк[а-яё]*\s+(?:[а-яё]+\s+){0,2}клиент|клиент[а-яё]*\s+(?:[а-яё]+\s+){0,3}скидк|передач[а-яё]*\s+(?:[а-яё]+\s+){0,2}клиент|менять\s+услови[а-яё]*\s+(?:[а-яё]+\s+){0,2}клиент)/iu;
+
+const EXPLICIT_ACADEMY_COURSE_DISCOUNT_PATTERN =
+  /(?<![а-яё])(?:скид(?:к|оч)[а-яё]*\s+(?:на\s+)?(?:курс|обучени|программ|флагман)|оплат[а-яё]*\s+(?:(?:его|её|ее|курс[а-яё]*)\s+)?(?:частями|по\s+уровням))/iu;
+
+export type DetectServiceRequestOptions = {
+  hasSelectedCourse?: boolean;
+};
+
+export function isBusinessDealCommercialCase(query: string): boolean {
+  return (
+    BUSINESS_DEAL_COMMERCIAL_CONTEXT_PATTERN.test(query) &&
+    !EXPLICIT_ACADEMY_COURSE_DISCOUNT_PATTERN.test(query)
+  );
+}
+
+function matchesCommercialConditions(
+  query: string,
+  options: DetectServiceRequestOptions,
+): boolean {
+  if (isBusinessDealCommercialCase(query)) return false;
+  if (COMMERCIAL_INSTALLMENT_OR_PARTS_PATTERNS.some((pattern) => pattern.test(query))) {
+    return true;
+  }
+  if (!COMMERCIAL_DISCOUNT_PATTERN.test(query)) return false;
+  if (resolveCourseReferences(query).kind !== "ZERO") return true;
+  if (ACADEMY_COMMERCIAL_SUBJECT_PATTERN.test(query)) return true;
+  if (options.hasSelectedCourse && query.trim().length <= 120) return true;
+  return false;
+}
 
 const SCHEDULE_ENROLLMENT_PATTERNS: readonly RegExp[] = [
   /(?<![а-яё])до\s+какого\s+(?:числа|срока)\s+(?:можно\s+)?записаться/iu,
@@ -76,10 +115,13 @@ const SCHEDULE_ENROLLMENT_PATTERNS: readonly RegExp[] = [
  * status outranks capability, which outranks conditions, which outrank
  * scheduling: the narrower, safety-relevant question is answered first.
  */
-export function detectServiceRequest(query: string): ServiceRequestKind | null {
+export function detectServiceRequest(
+  query: string,
+  options: DetectServiceRequestOptions = {},
+): ServiceRequestKind | null {
   if (PAYMENT_STATUS_PATTERNS.some((pattern) => pattern.test(query))) return "PAYMENT_STATUS";
   if (ENROLLMENT_CAPABILITY_PATTERNS.some((pattern) => pattern.test(query))) return "ENROLLMENT_CAPABILITY";
-  if (COMMERCIAL_CONDITIONS_PATTERNS.some((pattern) => pattern.test(query))) return "COMMERCIAL_CONDITIONS";
+  if (matchesCommercialConditions(query, options)) return "COMMERCIAL_CONDITIONS";
   if (SCHEDULE_ENROLLMENT_PATTERNS.some((pattern) => pattern.test(query))) return "SCHEDULE_ENROLLMENT";
   return null;
 }

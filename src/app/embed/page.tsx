@@ -3,7 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { ChatInterface } from "@/components/chat/chat-interface";
 
 export const metadata: Metadata = {
-  title: "Навигатор",
+  title: "Навигатор по курсам Академии",
   robots: {
     index: false,
     follow: false,

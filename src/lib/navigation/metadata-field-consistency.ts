@@ -85,6 +85,12 @@ const RETRO_CLAUSE =
   /(?<![а-яё])(?:раньше|ранее|прежде|до\s+этого|в\s+прошлый\s+раз|спрашивал[аи]?|узнавал[аи]?|уточнял[аи]?|уже\s+(?:знаю|знаем|узнал[аи]?|выяснил[аи]?))(?![а-яё])/iu;
 
 /** Deliberately broad: a genuine price or payment question is never vetoed. */
+const BUSINESS_DEAL_PRICE_EXCLUSION =
+  /(?<![а-яё])(?:марж[а-яё]*|(?:согласовыва|утвержда|да(?:ва)?|предоставля)[а-яё]*\s+скидк|скидк[а-яё]*\s+(?:[а-яё]+\s+){0,2}клиент|клиент[а-яё]*\s+(?:[а-яё]+\s+){0,3}скидк|передач[а-яё]*\s+(?:[а-яё]+\s+){0,2}клиент|менять\s+услови[а-яё]*\s+(?:[а-яё]+\s+){0,2}клиент)/iu;
+
+const EXPLICIT_COURSE_PRICE_OVERRIDE =
+  /(?<![а-яё])(?:сколько\s+(?:[а-яё]+\s+){0,3}?сто(?:ит|ят)|стоимост[а-яё]*\s+(?:курс|обучени|флагман)|цен[аеуы]\s+(?:курс|обучени|флагман)|скидк[а-яё]*\s+на\s+(?:курс|обучени))/iu;
+
 const PRICE_CUES: readonly RegExp[] = [
   /(?<![а-яё])сколько\s+(?:[а-яё]+\s+){0,3}?сто(?:ит|ят|ить|ило|или)(?![а-яё])/iu,
   /(?<![а-яё])обойд[её]т(?:ся)?(?![а-яё])/iu,
@@ -125,11 +131,14 @@ const TIMING_CUES: readonly RegExp[] = [
 export function detectRequestedFamilies(text: string): MetadataSubjectFamily[] {
   const found = new Set<MetadataSubjectFamily>();
   const unquoted = text.replace(QUOTED, " ").replace(ATTRIBUTIVE_DURATION, " ");
+  const excludeBusinessDealPrice =
+    BUSINESS_DEAL_PRICE_EXCLUSION.test(unquoted) &&
+    !EXPLICIT_COURSE_PRICE_OVERRIDE.test(unquoted);
   for (const raw of unquoted.split(CLAUSE_SPLIT)) {
     const clause = raw.trim();
     if (clause.length === 0) continue;
     if (NEGATED_CLAUSE.test(clause) || RETRO_CLAUSE.test(clause)) continue;
-    if (PRICE_CUES.some((cue) => cue.test(clause))) found.add("PRICE");
+    if (!excludeBusinessDealPrice && PRICE_CUES.some((cue) => cue.test(clause))) found.add("PRICE");
     if (
       isCourseDurationQuestion(clause) ||
       DURATION_CUES.some((cue) => cue.test(clause))
